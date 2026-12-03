@@ -9,15 +9,18 @@ catch
 end
 exec("model_engine.sce", -1);
 
+global n_pass n_fail;
 n_pass = 0; n_fail = 0;
 
 function check(condition, message)
-    // Lightweight assertion helper -- keeps this file readable.
+    // Non-hanging assertion helper: records PASS/FAIL and lets suite exit cleanly with exit(1).
+    global n_pass n_fail;
     if condition then
+        n_pass = n_pass + 1;
         mprintf("PASS: %s\n", message);
     else
+        n_fail = n_fail + 1;
         mprintf("FAIL: %s\n", message);
-        error("Test failed: " + message);
     end
 endfunction
 
@@ -1210,8 +1213,304 @@ csv_blob = strcat(csv_lines, " ");
 check(strindex(csv_blob, "Theil_U,") <> [], "export_results_csv: includes Theil_U column");
 check(strindex(csv_blob, "Theil_U2_vs_Naive,") <> [], "export_results_csv: includes Theil_U2_vs_Naive column");
 
-mprintf("\n========================================\n");
-mprintf("ALL MODEL ENGINE TESTS PASSED\n");
-mprintf("========================================\n");
+// ---------------------------------------------------------------------------
+// Test 22: Stability & Data-Integrity Regressions (Audit Sprint)
+// ---------------------------------------------------------------------------
+// 22a. parse_iso_date rejects signs and decimal points
+[dummy_y, dummy_m, dummy_d, bad_ok1] = parse_iso_date("+202-01-01");
+[dummy_y, dummy_m, dummy_d, bad_ok2] = parse_iso_date("2025-+1-01");
+[dummy_y, dummy_m, dummy_d, bad_ok3] = parse_iso_date("20.5-01-01");
+check(~bad_ok1 & ~bad_ok2 & ~bad_ok3, "parse_iso_date: rejects signs and decimal points in date components");
 
-exit(0);
+// 22b. Exact calendar gap calculation across Feb -> Mar (12 days must NOT trigger >14 gap)
+feb_csv = TMP + "feb_mar_gap.csv";
+feb_lines = ["Date,Open,High,Low,Close,Volume"];
+for dd = 1:20
+    feb_lines = [feb_lines; msprintf("2025-02-%02d,100,101,99,100,1000", dd)];
+end
+for dd = 4:15
+    feb_lines = [feb_lines; msprintf("2025-03-%02d,100,101,99,100,1000", dd)];
+end
+write_csv(feb_csv, feb_lines);
+d_feb = load_dataset(feb_csv);
+check(d_feb.quality.date_gaps == 0, "load_dataset: 12-day Feb->Mar gap is not misclassified as >14 days");
+
+// 22c. Unsorted (newest-first) CSV accurately detects a genuine 22-day gap after sorting
+unsorted_gap_csv = TMP + "unsorted_gap_22d.csv";
+ug_lines = ["Date,Open,High,Low,Close,Volume"];
+for dd = 20:-1:1
+    ug_lines = [ug_lines; msprintf("2025-02-%02d,100,101,99,100,1000", dd)];
+end
+for dd = 10:-1:1
+    ug_lines = [ug_lines; msprintf("2025-01-%02d,100,101,99,100,1000", dd)];
+end
+write_csv(unsorted_gap_csv, ug_lines);
+d_ug = load_dataset(unsorted_gap_csv);
+check(d_ug.quality.date_gaps == 1, "load_dataset: unsorted descending CSV detects true 22-day gap after chronological sort");
+
+// 22d. UTF-8 BOM on CSV header line is cleanly stripped
+bom_csv = TMP + "utf8_bom.csv";
+bom_lines = [ascii([239 187 191]) + "Date,Open,High,Low,Close,Volume"];
+for k = 1:32
+    m_i = 1 + floor((k-1)/28); d_i = modulo(k-1, 28) + 1;
+    bom_lines = [bom_lines; msprintf("2025-%02d-%02d,100,101,99,100,1000", m_i, d_i)];
+end
+write_csv(bom_csv, bom_lines);
+d_bom = load_dataset(bom_csv);
+check(d_bom.n == 32, "load_dataset: strips UTF-8 BOM from CSV header cleanly");
+
+// 22e. Flat test window (zero naive RMSE) produces finite/clean model result text without -Inf
+flat_lines = format_model_results(rc, rc, generate_signal(100, rc.next_price, 0.5, -0.5), %f);
+// Create a non-naive rc check with zero naive RMSE
+rc_lr = run_model(const_d, "LR", 96, AR_P, ES_A, ES_B);
+flat_lines_lr = format_model_results(rc_lr, rc, generate_signal(100, rc_lr.next_price, 0.5, -0.5), %f);
+check(strindex(strcat(flat_lines_lr, " "), "-Inf") == [], "format_model_results: guards zero naive RMSE without -Inf output");
+
+// 22f. Underdetermined AR fit in run_model (n_train < p + 2) is cleanly rejected
+ar_under_caught = %f;
+try
+    run_model(const_d, "AR", 15, 10, ES_A, ES_B);
+catch
+    ar_under_caught = %t;
+end
+check(ar_under_caught, "run_model: rejects underdetermined AR configuration (n_train < p + 2)");
+
+// ---------------------------------------------------------------------------
+// Test 23: AR(p) / Walk-Forward / Compare Statistical Adequacy & Robustness
+// ---------------------------------------------------------------------------
+function ds = make_det_series(n_len, eps_scale)
+    // Deterministic full-rank LCG random-walk OHLCV series (independent of Scilab RNG).
+    // Note: pure low-order sinusoids lie in a finite-dim subspace (rank < p+1 for large p);
+    // bounded LCG increments give full column rank while staying 100% deterministic.
+    if argn(2) < 2 then eps_scale = 1.0; end
+    c = zeros(n_len, 1);
+    x_lcg = 12345 + 17 * n_len;
+    lvl = 100.0;
+    for k = 1:n_len
+        x_lcg = modulo(1103515245 * x_lcg + 12345, 2147483648);
+        u = x_lcg / 2147483648 - 0.5;
+        lvl = lvl + eps_scale * (1.6 * u + 0.03);
+        c(k) = lvl;
+    end
+    ds = struct();
+    ds.close = c; ds.open = c; ds.high = c + max(eps_scale, 1e-6); ds.low = c - max(eps_scale, 1e-6);
+    ds.volume = 1000 * ones(n_len, 1);
+    ds.dates = repmat("", n_len, 1);
+    for k = 1:n_len; ds.dates(k) = make_date(2024, k - 1); end
+    ds.n = n_len; ds.warnings = repmat("", 0, 1);
+endfunction
+
+function rmse_ind = ind_ar_fold_rmse(close_vec, p_val, tr_end, te_end)
+    // Independent raw-price OLS check on rows 1..te_end (no scaling, no model helpers).
+    c_sl = close_vec(1:te_end);
+    m_tr = tr_end - p_val;
+    X_tr = zeros(m_tr, p_val + 1); y_tr = zeros(m_tr, 1);
+    for ii = 1:m_tr
+        X_tr(ii, :) = [1, c_sl(ii:ii+p_val-1)'];
+        y_tr(ii) = c_sl(ii+p_val);
+    end
+    b_ind = X_tr \ y_tr;
+    m_te = te_end - tr_end;
+    X_te = zeros(m_te, p_val + 1);
+    for jj = 1:m_te
+        tt = tr_end + jj;
+        X_te(jj, :) = [1, c_sl(tt-p_val:tt-1)'];
+    end
+    rmse_ind = sqrt(mean((c_sl(tr_end+1:te_end) - X_te * b_ind).^2));
+endfunction
+
+d120_m = make_det_series(120, 1.0);
+d300_m = make_det_series(300, 1.0);
+
+// 23a. Valid matrix pairs under two-tier statistical adequacy policy:
+// [n, lb, split_ratio, expected_min_train, expected_n_used, expected_min_df]
+valid_matrix = [ ..
+    120, 10, 0.80,  48, 5, 10; ..
+    120, 28, 0.80,  67, 5, 10; ..
+    120, 29, 0.80,  69, 5, 10; ..
+    120, 30, 0.80,  71, 4, 10; ..
+    300, 30, 0.80, 120, 5, 10; ..
+    300, 60, 0.80, 137, 5, 16; ..
+    300, 100, 0.80, 227, 5, 26; ..
+    300, 120, 0.91, 272, 2, 31 ..
+];
+for row_i = 1:size(valid_matrix, 1)
+    n_len = valid_matrix(row_i, 1);
+    lb = valid_matrix(row_i, 2);
+    sr = valid_matrix(row_i, 3);
+    exp_mt = valid_matrix(row_i, 4);
+    exp_nu = valid_matrix(row_i, 5);
+    exp_mdf = valid_matrix(row_i, 6);
+    if n_len == 120 then dm_cur = d120_m; else dm_cur = d300_m; end
+    sc_cur = round(n_len * sr);
+
+    rm_ar = run_model(dm_cur, "AR", sc_cur, lb, ES_A, ES_B);
+    check(rm_ar.n_train == sc_cur - lb & rm_ar.model.df == sc_cur - 2 * lb - 1 & rm_ar.is_statistically_reliable, ..
+          msprintf("AR matrix (n=%d, lb=%d): standalone n_train=%d df=%d reliable", n_len, lb, rm_ar.n_train, rm_ar.model.df));
+    check(rm_ar.ci_lo < rm_ar.next_price & rm_ar.next_price < rm_ar.ci_hi & ~isnan(rm_ar.ci_lo) & ~isinf(rm_ar.ci_hi), ..
+          msprintf("AR matrix (n=%d, lb=%d): finite non-degenerate 95%% prediction interval", n_len, lb));
+
+    wf_cur = walk_forward_all(dm_cur, 5, lb, ES_A, ES_B, %f);
+    fold_dfs = wf_cur.train_end - 2 * lb - 1;
+    fold_tests = wf_cur.test_end - wf_cur.train_end;
+    check(wf_cur.min_train == exp_mt & wf_cur.n_used == exp_nu, ..
+          msprintf("AR matrix (n=%d, lb=%d): walk_forward_all min_train=%d n_used=%d", n_len, lb, exp_mt, exp_nu));
+    check(and(fold_dfs >= exp_mdf) & and(fold_tests >= 10), ..
+          msprintf("AR matrix (n=%d, lb=%d): all %d folds have df >= %d and test >= 10", n_len, lb, exp_nu, exp_mdf));
+
+    // Independently check Fold 1 & last fold RMSE + Fold 1 PI
+    rmse_f1_ind = ind_ar_fold_rmse(dm_cur.close, lb, wf_cur.train_end(1), wf_cur.test_end(1));
+    rmse_fl_ind = ind_ar_fold_rmse(dm_cur.close, lb, wf_cur.train_end($), wf_cur.test_end($));
+    f1_rm = run_model(slice_data(dm_cur, wf_cur.test_end(1)), "AR", wf_cur.train_end(1), lb, ES_A, ES_B);
+    check(abs(wf_cur.fold_rmse(1, 3) - rmse_f1_ind) < 1e-8 & abs(wf_cur.fold_rmse($, 3) - rmse_fl_ind) < 1e-8 & f1_rm.ci_lo < f1_rm.next_price & f1_rm.next_price < f1_rm.ci_hi, ..
+          msprintf("AR matrix (n=%d, lb=%d): Fold 1/last match independent OLS (<1e-8) and Fold 1 PI is valid", n_len, lb));
+
+    cmp_cur = compare_models(dm_cur, sr, lb, ES_A, ES_B, 5, %f);
+    check(abs(cmp_cur.M(3, 1) - rm_ar.metrics.rmse) < 1e-12 & abs(cmp_cur.M(3, 6) - wf_cur.mean_rmse(3)) < 1e-12, ..
+          msprintf("AR matrix (n=%d, lb=%d): compare_models matches standalone AR and WF exactly", n_len, lb));
+end
+
+// 23b. Mathematical feasibility (Tier 1) vs statistical reliability (Tier 2) distinction
+rm_bmin = run_model(d120_m, "AR", 42, 20, ES_A, ES_B);
+rmse_ind_bmin = ind_ar_fold_rmse(d120_m.close, 20, 42, 120);
+check(abs(rm_bmin.metrics.rmse - rmse_ind_bmin) < 1e-9, "AR Tier 1 minimum (df=1): RMSE matches independent OLS");
+check(rm_bmin.model.df == 1 & ~rm_bmin.is_statistically_reliable, "AR Tier 1 minimum (df=1): flagged as low residual df");
+check(strindex(strcat(format_model_results(rm_bmin, rm_bmin, generate_signal(100, rm_bmin.next_price, 0.5, -0.5), %f), " "), "LOW df") <> [], ..
+      "format_model_results: surfaces LOW df adequacy warning when df < min_df_reliable");
+
+// (n=300, lb=120) @ 0.85 -> df=14 feasible standalone, rejected by compare_models (< min_df_reliable=31)
+rm_300_85 = run_model(d300_m, "AR", round(300 * 0.85), 120, ES_A, ES_B);
+e_300_cmp85 = "";
+try; compare_models(d300_m, 0.85, 120, ES_A, ES_B, 5, %f); catch; e_300_cmp85 = strcat(lasterror(), " "); end
+check(rm_300_85.model.df == 14 & ~rm_300_85.is_statistically_reliable, "AR(120)@300 sr=0.85: standalone df=14 exploratory only");
+check(strindex(e_300_cmp85, "reliable ranking requires df >= 31") <> [], "AR(120)@300 sr=0.85: compare_models refuses unreliable ranking");
+
+// (n=300, lb=120) @ 0.80 -> underdetermined df=-1 rejected by both standalone and compare_models
+e_300_rm80 = "";
+try; run_model(d300_m, "AR", round(300 * 0.8), 120, ES_A, ES_B); catch; e_300_rm80 = strcat(lasterror(), " "); end
+check(strindex(e_300_rm80, "need at least 122") <> [], "AR(120)@300 sr=0.80: standalone rejects underdetermined ar_train=120 < 122");
+
+// 23c. Split exact boundary checks (unbundled): 41 rejected, 42 df=1, 43 df=2; WF 54 rejected / 55 rejected under df>=16, reliable WF boundary 60
+c_below_rm = %f;
+try; run_model(d120_m, "AR", 41, 20, ES_A, ES_B); catch; c_below_rm = %t; end
+c_below_fit = %f;
+try; fit_ar_at(d120_m, 20, 21); catch; c_below_fit = %t; end
+rm_babove = run_model(d120_m, "AR", 43, 20, ES_A, ES_B);
+check(c_below_rm, "run_model: rejects 1 observation below df=1 feasibility (split_cal=41, p=20)");
+check(c_below_fit, "fit_ar_at: rejects 1 observation below df=1 feasibility (split_idx=21, p=20)");
+check(rm_babove.model.df == 2, "run_model: 1 observation above minimum yields df=2");
+
+// 23d. Walk-forward sample-count reliability boundary for AR(30): min_train = 71 + 10 = 81 rows
+d81_m = make_det_series(81, 1.0);
+d80_m = make_det_series(80, 1.0);
+wf81 = walk_forward_all(d81_m, 1, 30, ES_A, ES_B, %f);
+e_wf80 = "";
+try; walk_forward_all(d80_m, 1, 30, ES_A, ES_B, %f); catch; e_wf80 = strcat(lasterror(), " "); end
+check(wf81.n_used == 1 & wf81.min_train == 71 & (wf81.train_end(1) - 61) == 10, ..
+      "walk_forward_all exact boundary (lb=30): n=81 succeeds with 1 fold and exact df=10");
+check(strindex(e_wf80, "at least 81 rows") <> [] & strindex(e_wf80, "train share") == [], ..
+      "walk_forward_all exact boundary (lb=30): n=80 rejected (>=81) without train-share advice");
+
+// 23e. Impossible configurations & N-6 error-message precision fixes
+e_imp_rm = ""; e_imp_wf = ""; e_n45_wf = ""; e_n111_rm = "";
+try; run_model(d120_m, "AR", 96, 60, ES_A, ES_B); catch; e_imp_rm = strcat(lasterror(), " "); end
+try; walk_forward_all(d120_m, 5, 60, ES_A, ES_B, %f); catch; e_imp_wf = strcat(lasterror(), " "); end
+try; walk_forward_all(make_det_series(45, 1.0), 1, 3, ES_A, ES_B, %f); catch; e_n45_wf = strcat(lasterror(), " "); end
+try; run_model(make_det_series(111, 1.0), "AR", 99, 52, ES_A, ES_B); catch; e_n111_rm = strcat(lasterror(), " "); end
+check(strindex(e_imp_rm, "impossible") <> [] & strindex(e_imp_rm, "Raise the train share") == [], ..
+      "run_model: impossible AR(60)@120 rejected without train-share advice");
+check(strindex(e_imp_wf, "train share") == [] & strindex(e_imp_wf, "147") <> [], ..
+      "walk_forward_all: AR(60)@120 requires 147 rows (137 train + 10 test) without train-share advice");
+check(strindex(e_n45_wf, "at least 50 rows") <> [] & strindex(e_n45_wf, "max reliable lookback") == [], ..
+      "N-6a walk_forward_all (n=45, p=3): identifies 50-row floor without bogus max lookback");
+check(strindex(e_n111_rm, "95% slider cap") <> [], ..
+      "N-6b run_model (n=111, p=52): notes 95% GUI slider cap instead of blindly advising >95%");
+
+// 23f. Split extremes & horizon boundaries
+rm_hi_ok = run_model(d120_m, "AR", 115, 20, ES_A, ES_B);
+hi_caught = %f; rm_p56 = run_model(d120_m, "AR", 114, 56, ES_A, ES_B);
+wf_p56_caught = %f; rm_p57_caught = %f;
+try; run_model(d120_m, "AR", 117, 20, ES_A, ES_B); catch; hi_caught = %t; end
+try; walk_forward_all(d120_m, 1, 56, ES_A, ES_B, %f); catch; wf_p56_caught = %t; end
+try; run_model(d120_m, "AR", 115, 57, ES_A, ES_B); catch; rm_p57_caught = %t; end
+check(rm_hi_ok.n_test == 5 & hi_caught, "run_model: MIN_TEST=5 allows test=5 and rejects test=3");
+check(rm_p56.model.df == 1 & wf_p56_caught & rm_p57_caught, "Horizon boundary @ n=120: p=56 fits standalone only, p=57 rejected");
+
+// 23g. Invalid lookback & NaN/Inf guards across ALL AR entry points (including fit_ar_at & walk_forward_validate)
+bad_lbs = list(0, 1, -5, 2.5, 10 + 1e-9, %nan, %inf, 10 + %i);
+bad_all_ok = %t;
+for bi = 1:size(bad_lbs)
+    c1 = %f; c2 = %f; c3 = %f; c4 = %f; c5 = %f;
+    try; fit_ar_at(d120_m, bad_lbs(bi), 50); catch; c1 = %t; end
+    try; run_model(d120_m, "AR", 96, bad_lbs(bi), ES_A, ES_B); catch; c2 = %t; end
+    try; walk_forward_all(d120_m, 5, bad_lbs(bi), ES_A, ES_B, %f); catch; c3 = %t; end
+    try; compare_models(d120_m, 0.8, bad_lbs(bi), ES_A, ES_B, 5, %f); catch; c4 = %t; end
+    try; walk_forward_validate(d120_m, "AR", 3, bad_lbs(bi)); catch; c5 = %t; end
+    if ~(c1 & c2 & c3 & c4 & c5) then bad_all_ok = %f; end
+end
+check(bad_all_ok, "All 5 AR entry points cleanly reject invalid lookbacks (0/1/neg/2.5/10+1e-9/NaN/Inf/complex)");
+
+e_cplx = ""; e_frac = "";
+try; ar_training_requirements(10 + %i); catch; e_cplx = strcat(lasterror(), " "); end
+try; ar_training_requirements(10 + 1e-9); catch; e_frac = strcat(lasterror(), " "); end
+check(strindex(e_cplx, "Complex comparison") == [] & strindex(e_cplx, "real whole number") <> [], ..
+      "N-6d ar_training_requirements: complex lookback produces clean domain error");
+check(strindex(e_frac, "(got 10)") == [], ..
+      "N-6c ar_training_requirements: 10+1e-9 does not mislead with integer string (got 10)");
+
+d_nan = d120_m; d_nan.close(50) = %nan;
+d_inf = d120_m; d_inf.close(50) = %inf;
+nan_fit = %f; inf_wfv = %f;
+try; fit_ar_at(d_nan, 10, 50); catch; nan_fit = %t; end
+try; walk_forward_validate(d_inf, "AR", 3, 10); catch; inf_wfv = %t; end
+check(nan_fit & inf_wfv, "fit_ar_at and walk_forward_validate reject NaN/Inf close prices");
+
+// 23h. N-3 caller-scope safety & N-8 n_folds validation in legacy walk_forward_validate
+min_req_samples = 1000;
+wf_lr_scope = walk_forward_validate(d120_m, "LR", 3, 10);
+clear min_req_samples;
+check(wf_lr_scope.min_train == 33 & wf_lr_scope.n_folds == 3, ..
+      "N-3 walk_forward_validate(LR): immune to caller variable named min_req_samples");
+
+wf_nf_bad = %t;
+for nfb = list(0, -1, 2.5, %nan, %inf)
+    c_nf = %f;
+    try; walk_forward_validate(d120_m, "LR", nfb, 10); catch; c_nf = %t; end
+    if ~c_nf then wf_nf_bad = %f; end
+end
+wf_leg_ar25_fail = %f;
+try; walk_forward_validate(make_det_series(63, 1.0), "AR", 3, 25); catch; wf_leg_ar25_fail = %t; end
+wf_leg_ar25_ok = walk_forward_validate(make_det_series(64, 1.0), "AR", 3, 25);
+wf_leg_ar60_fail = %f;
+try; walk_forward_validate(make_det_series(139, 1.0), "AR", 3, 60); catch; wf_leg_ar60_fail = %t; end
+wf_leg_ar60_ok = walk_forward_validate(make_det_series(140, 1.0), "AR", 3, 60);
+check(wf_nf_bad, "N-8 walk_forward_validate: rejects invalid n_folds (0/-1/2.5/NaN/Inf)");
+check(wf_leg_ar25_fail & wf_leg_ar25_ok.min_train == 36 & wf_leg_ar60_fail & wf_leg_ar60_ok.min_train == 77, ..
+      "walk_forward_validate(AR): enforces df >= max(10, ceil(0.25*(p+1))) (p=25 -> mt=36; p=60 -> mt=77)");
+
+// 23i. N-2 rank-deficiency detection on constant, linear, quadratic, and 1e-12 near-constant series
+idx120 = (1:120)';
+d_c50 = make_data_from_close(50 * ones(120, 1));
+d_lin120 = make_data_from_close(100 + 0.5 * idx120);
+d_quad120 = make_data_from_close(100 + 0.2 * idx120 + 0.01 * (idx120.^2));
+d_eps120 = make_data_from_close(100 + 1e-12 * idx120);
+n2_ok = %t;
+for ds_pair = list(list(d_c50, "const"), list(d_lin120, "linear"), list(d_quad120, "quad"), list(d_eps120, "nearconst"))
+    r_deg = run_model(ds_pair(1), "AR", 96, 10, ES_A, ES_B);
+    txt_deg = strcat(format_model_results(r_deg, r_deg, generate_signal(100, r_deg.next_price, 0.5, -0.5), %f), " ");
+    if ~(r_deg.is_rank_deficient & r_deg.is_degenerate_pi & ~isnan(r_deg.ci_lo) & ~isinf(r_deg.ci_hi) & strindex(txt_deg, "DEGENERATE -- rank-deficient design") <> []) then
+        n2_ok = %f;
+    end
+end
+check(n2_ok, "N-2: detects and explicitly labels rank-deficient zero-variance PI on constant/linear/quadratic/1e-12 series");
+
+mprintf("\n========================================\n");
+mprintf("MODEL ENGINE TEST SUMMARY: %d passed, %d failed\n", n_pass, n_fail);
+mprintf("========================================\n");
+if n_fail > 0 then
+    mprintf("ALL MODEL ENGINE TESTS DID NOT PASS (%d failures).\n", n_fail);
+    exit(1);
+else
+    mprintf("ALL MODEL ENGINE TESTS PASSED\n");
+    exit(0);
+end

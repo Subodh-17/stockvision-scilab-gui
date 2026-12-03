@@ -61,6 +61,37 @@ function ok = is_valid_calendar_date(y, m, d)
 endfunction
 
 
+function ok = is_digits_only(s)
+    // Pure ASCII digits only (0-9); rejects signs and decimal points.
+    s = stripblanks(s);
+    ok = %f;
+    n = length(s);
+    if n == 0 then return; end
+    ZERO_CODE = ascii("0"); NINE_CODE = ascii("9");
+    for i = 1:n
+        c_code = ascii(part(s, i));
+        if c_code < ZERO_CODE | c_code > NINE_CODE then
+            return;
+        end
+    end
+    ok = %t;
+endfunction
+
+
+function days = iso_to_days(y, m, d)
+    // Exact Gregorian proleptic civil-day count (days since 1970-01-01).
+    yy = y;
+    if m <= 2 then yy = yy - 1; end
+    era = floor(yy / 400);
+    yoe = yy - era * 400;
+    mm = m;
+    if mm > 2 then mm = mm - 3; else mm = mm + 9; end
+    doy = floor((153 * mm + 2) / 5) + d - 1;
+    doe = yoe * 365 + floor(yoe / 4) - floor(yoe / 100) + doy;
+    days = era * 146097 + doe - 719468;
+endfunction
+
+
 function [y, m, d, ok] = parse_iso_date(s)
     // Strict YYYY-MM-DD; day-level ordering only, no time zones.
     y = 0; m = 0; d = 0; ok = %f;
@@ -68,7 +99,7 @@ function [y, m, d, ok] = parse_iso_date(s)
     if length(s) <> 10 then return; end
     if part(s, 5) <> "-" | part(s, 8) <> "-" then return; end
     y_str = part(s, 1:4); m_str = part(s, 6:7); d_str = part(s, 9:10);
-    if ~is_valid_number_string(y_str) | ~is_valid_number_string(m_str) | ~is_valid_number_string(d_str) then
+    if ~is_digits_only(y_str) | ~is_digits_only(m_str) | ~is_digits_only(d_str) then
         return
     end
     y = strtod(y_str); m = strtod(m_str); d = strtod(d_str);
@@ -149,6 +180,12 @@ function data = load_dataset_impl(csv_path)
         error("CSV error: [" + csv_path + "] has no data rows (only a header, or is empty).");
     end
 
+    // Strip optional UTF-8 BOM from the header line if present (e.g. Excel UTF-8 CSV).
+    UTF8_BOM = ascii([239 187 191]);
+    if length(all_lines(1)) >= 3 & part(all_lines(1), 1:3) == UTF8_BOM then
+        all_lines(1) = part(all_lines(1), 4:length(all_lines(1)));
+    end
+
     expected = ["Date", "Open", "High", "Low", "Close", "Volume"];
     header_fields = split_csv_line(all_lines(1));
     if size(header_fields, 2) <> 6 then
@@ -222,10 +259,10 @@ function data = load_dataset_impl(csv_path)
         end
 
         k = k + 1;
-        dates_kept(k) = row(1);
+        dates_kept(k) = stripblanks(row(1));
         open_kept(k) = o; high_kept(k) = h; low_kept(k) = l;
         close_kept(k) = c; volume_kept(k) = v;
-        serial_kept(k) = y*372 + m*31 + d;   // monotonic ordering key only
+        serial_kept(k) = iso_to_days(y, m, d);   // exact Gregorian day index
     end
 
     n_kept = k;
@@ -272,6 +309,7 @@ function data = load_dataset_impl(csv_path)
         dates_kept = dates_kept(sort_idx); open_kept = open_kept(sort_idx);
         high_kept = high_kept(sort_idx); low_kept = low_kept(sort_idx);
         close_kept = close_kept(sort_idx); volume_kept = volume_kept(sort_idx);
+        serial_kept = sorted_serial;
         warnings = [warnings; "Rows were not in ascending chronological order -- " + ..
                     "automatically sorted by date."];
     end
@@ -685,14 +723,45 @@ endfunction
 // 3b. AR(p): linear autoregression on the last p closes, fit by least
 // squares. NOT an LSTM and not a neural network.
 // ---------------------------------------------------------------------------
+function ar_req = ar_training_requirements(p)
+    // Two-tier OLS bounds for AR(p): design matrix [1, close(t-1..t-p)] fits k = p + 1 parameters.
+    // Tier 1 (mathematical feasibility): df = ar_train - (p + 1) >= 1 -> ar_train >= p + 2, split_cal >= 2*p + 2.
+    // Tier 2 (statistical adequacy for CV/ranking): min_df_reliable = max(10, ceil(0.25*(p+1)))
+    //   bounds Student-t tail inflation (<= 2.228 vs 12.71 at df=1), error variance CV, and leverage.
+    if typeof(p) <> "constant" | size(p, "*") <> 1 then
+        error("AR lookback (p) must be a whole number >= 2.");
+    end
+    if ~isreal(p) then
+        error("AR lookback (p) must be a real whole number >= 2.");
+    end
+    if isnan(p) | isinf(p) | p <> round(p) | p < 2 then
+        if ~isnan(p) & ~isinf(p) & p <> round(p) then
+            p_str = msprintf("%.12g", p);
+        else
+            p_str = string(p);
+        end
+        error("AR lookback (p) must be a whole number >= 2 (got " + p_str + ").");
+    end
+    ar_req = struct();
+    ar_req.p = p;
+    ar_req.n_params = p + 1;
+    ar_req.min_ar_samples = p + 2;
+    ar_req.min_split_cal = 2 * p + 2;
+    ar_req.min_df_reliable = max(10, ceil(0.25 * (p + 1)));
+    ar_req.min_ar_reliable = ar_req.n_params + ar_req.min_df_reliable;
+    ar_req.min_split_cal_reliable = p + ar_req.min_ar_reliable;
+endfunction
+
+
 function model = fit_ar_at(data, p, split_idx)
     // Sample i uses close(i..i+p-1) to predict close(i+p). The first
     // split_idx samples train; the price scaling range uses them only.
     close = data.close;
     n = data.n;
 
-    if p < 2 then
-        error("fit_ar_model: lookback (p) must be at least 2 (got " + string(p) + ").");
+    ar_req = ar_training_requirements(p);
+    if or(isnan(close)) | or(isinf(close)) then
+        error("fit_ar_at: close prices contain NaN or Inf values.");
     end
     n_samples = n - p;
     if n_samples < 20 then
@@ -702,6 +771,11 @@ function model = fit_ar_at(data, p, split_idx)
     end
     if split_idx < 1 | split_idx >= n_samples then
         error("fit_ar_model: train/test split leaves an empty side -- adjust the split slider.");
+    end
+    if split_idx < ar_req.min_ar_samples then
+        error("fit_ar_at: AR(" + string(p) + ") requires at least " + string(ar_req.min_ar_samples) + ..
+              " training sample(s) (" + string(ar_req.n_params) + " parameters + 1 dof; got " + ..
+              string(split_idx) + ").");
     end
 
     X_raw = zeros(n_samples, p);
@@ -746,6 +820,15 @@ function model = fit_ar_at(data, p, split_idx)
     s_scaled = sqrt(sum(resid_scaled.^2) / df_ar);
     model.train_residual_std = s_scaled * price_range;   // price units
     model.df = df_ar;
+
+    // Numerical rank & adequacy diagnostics (N-1 / N-2)
+    design_rank = rank(X_train_aug);
+    model.design_rank = design_rank;
+    model.is_rank_deficient = (design_rank < ar_req.n_params);
+    scale_ref = max([1; abs(y_train_raw)]);
+    model.is_degenerate_pi = model.is_rank_deficient | (model.train_residual_std <= 1e-10 * scale_ref);
+    model.min_df_reliable = ar_req.min_df_reliable;
+    model.is_statistically_reliable = (~model.is_rank_deficient) & (df_ar >= ar_req.min_df_reliable);
 
     XtX_ar = X_train_aug' * X_train_aug;
     if rcond(XtX_ar) > 1e-12 then
@@ -1103,6 +1186,26 @@ function r = run_model(data, model_type, split_cal, ar_lookback, es_alpha, es_be
     if argn(2) < 7 then ridge_lambda = 1.0; end
     n = data.n; close = data.close;
     MIN_TEST = 5; MIN_TRAIN_SAMPLES = 20;
+
+    if model_type == "AR" then
+        ar_req = ar_training_requirements(ar_lookback);
+        if or(isnan(close)) | or(isinf(close)) then
+            error("AR(" + string(ar_lookback) + "): close prices contain NaN or Inf values.");
+        end
+        min_rows_ar = max(ar_req.min_split_cal + MIN_TEST, ar_lookback + 20);
+        if n < min_rows_ar then
+            max_lb_ar = min(floor((n - MIN_TEST - 2) / 2), n - 20);
+            hint_lb = "";
+            if max_lb_ar >= 2 then
+                hint_lb = " (max lookback for " + string(n) + " rows is " + string(max_lb_ar) + ")";
+            end
+            error("AR(" + string(ar_lookback) + "): impossible on " + string(n) + " row(s) -- needs at least " + ..
+                  string(min_rows_ar) + " rows for >= " + string(ar_req.min_ar_samples) + " training sample(s) (" + ..
+                  string(ar_req.n_params) + " parameters + 1 dof) and >= " + string(MIN_TEST) + ..
+                  " test rows. Lower AR lookback" + hint_lb + " or load more rows.");
+        end
+    end
+
     if split_cal < 1 | split_cal >= n then
         error("run_model: split leaves an empty train or test side (" + string(split_cal) + ..
               " / " + string(n) + " rows).");
@@ -1137,12 +1240,28 @@ function r = run_model(data, model_type, split_cal, ar_lookback, es_alpha, es_be
         r.n_train = split_idx;
 
     elseif model_type == "AR" then
-        model = fit_ar_at(data, ar_lookback, split_cal - ar_lookback);
+        ar_train = split_cal - ar_lookback;
+        if ar_train < ar_req.min_ar_samples then
+            min_pct = ceil(100 * ar_req.min_split_cal / n);
+            share_hint = "Raise the train share, ";
+            if min_pct > 95 then
+                share_hint = "Train split >= " + string(min_pct) + "% exceeds GUI 95% slider cap; ";
+            end
+            error("AR(" + string(ar_lookback) + "): only " + string(ar_train) + " training sample(s) " + ..
+                  "for " + string(ar_req.n_params) + " parameters -- need at least " + string(ar_req.min_ar_samples) + ..
+                  " (" + string(ar_req.min_split_cal) + " training rows, >= " + string(min_pct) + ..
+                  "% train share). " + share_hint + "lower AR lookback, or load more rows.");
+        end
+        model = fit_ar_at(data, ar_lookback, ar_train);
         ev = evaluate_ar_model(model);
         [np, lo, hi] = predict_next_ar(model);
         y_true = ev.y_test_real; y_prev = model.y_prev_test;
         r.name = "AR(" + string(ar_lookback) + ")"; r.label = "AR";
         r.n_train = model.split_idx;
+        r.is_rank_deficient = model.is_rank_deficient;
+        r.is_degenerate_pi = model.is_degenerate_pi;
+        r.min_df_reliable = model.min_df_reliable;
+        r.is_statistically_reliable = model.is_statistically_reliable;
 
     elseif model_type == "ES" then
         model = fit_es_at(data, split_cal, es_alpha, es_beta);
@@ -1190,6 +1309,10 @@ function r = run_model(data, model_type, split_cal, ar_lookback, es_alpha, es_be
         error("run_model: test window length mismatch for " + model_type + ".");
     end
 
+    if ~isfield(r, "is_rank_deficient") then r.is_rank_deficient = %f; end
+    if ~isfield(r, "is_degenerate_pi") then r.is_degenerate_pi = %f; end
+    if ~isfield(r, "min_df_reliable") then r.min_df_reliable = 0; end
+    if ~isfield(r, "is_statistically_reliable") then r.is_statistically_reliable = %t; end
     r.model = model; r.metrics = ev;
     r.y_true = y_true(:); r.y_pred = ev.y_pred(:); r.y_prev = y_prev(:);
     r.n_test = size(y_true, 1);
@@ -1287,6 +1410,7 @@ function cmp = compare_models(data, split_ratio, ar_lookback, es_alpha, es_beta,
     // Defaults to canonical 4 models (Naive, LR, AR, ES) when include_ridge is omitted or %f.
     if argn(2) < 7 then include_ridge = %f; end
     if argn(2) < 8 then ridge_lambda = 1.0; end
+    ar_req = ar_training_requirements(ar_lookback);
 
     if include_ridge then
         keys = ["NAIVE", "LR", "AR", "ES", "RIDGE"];
@@ -1296,10 +1420,33 @@ function cmp = compare_models(data, split_ratio, ar_lookback, es_alpha, es_beta,
         labels = ["Naive"; "LR"; "AR"; "ES"];
     end
     n_models = size(keys, 2);
-    split_cal = round(data.n * split_ratio);
+    n = data.n;
+    split_cal = round(n * split_ratio);
 
     results = list();
     for i = 1:n_models
+        if keys(i) == "AR" then
+            MIN_TEST = 5;
+            min_rows_rel = max(ar_req.min_split_cal_reliable + MIN_TEST, ar_lookback + 20);
+            if n >= max(ar_req.min_split_cal + MIN_TEST, ar_lookback + 20) & split_cal >= ar_req.min_split_cal & split_cal < ar_req.min_split_cal_reliable then
+                df_cur = (split_cal - ar_lookback) - ar_req.n_params;
+                if n < min_rows_rel then
+                    error("Compare Models: AR(" + string(ar_lookback) + ") is mathematically feasible (df=" + string(df_cur) + ..
+                          ") for exploratory Run Analysis, but statistically unreliable for ranking -- needs df >= " + ..
+                          string(ar_req.min_df_reliable) + " (" + string(min_rows_rel) + " total rows; have " + string(n) + ..
+                          "). Lower AR lookback or load more rows.");
+                else
+                    min_pct = ceil(100 * ar_req.min_split_cal_reliable / n);
+                    share_msg = "Raise train share, ";
+                    if min_pct > 95 then share_msg = "Need >= " + string(min_pct) + "% (>95% slider cap); "; end
+                    error("Compare Models: AR(" + string(ar_lookback) + ") has only df=" + string(df_cur) + ..
+                          " on " + string(split_cal) + " training rows -- reliable ranking requires df >= " + ..
+                          string(ar_req.min_df_reliable) + " (" + string(ar_req.min_split_cal_reliable) + ..
+                          " training rows, >= " + string(min_pct) + "% share). " + share_msg + ..
+                          "lower AR lookback, or use Run Analysis for exploratory standalone fit.");
+                end
+            end
+        end
         results($+1) = run_model(data, keys(i), split_cal, ar_lookback, es_alpha, es_beta, ridge_lambda);
     end
     wf = walk_forward_all(data, n_folds_req, ar_lookback, es_alpha, es_beta, include_ridge, ridge_lambda);
@@ -1329,6 +1476,7 @@ function wf = walk_forward_all(data, n_req, ar_lookback, es_alpha, es_beta, incl
     // Each fold runs on data TRUNCATED at its own test end, so nothing after the fold exists.
     if argn(2) < 6 then include_ridge = %f; end
     if argn(2) < 7 then ridge_lambda = 1.0; end
+    ar_req = ar_training_requirements(ar_lookback);
 
     if include_ridge then
         keys = ["NAIVE", "LR", "AR", "ES", "RIDGE"];
@@ -1341,12 +1489,33 @@ function wf = walk_forward_all(data, n_req, ar_lookback, es_alpha, es_beta, incl
 
     n = data.n;
     MIN_FOLD = 10;
+    MIN_INIT_FLOOR = 40;
     n_req = max(1, round(n_req));
-    min_train = max([round(0.4 * n), 40, ar_lookback + 30]);
+    if n < MIN_INIT_FLOOR + MIN_FOLD then
+        error("Walk-forward needs at least " + string(MIN_INIT_FLOOR + MIN_FOLD) + ..
+              " rows (minimum " + string(MIN_INIT_FLOOR) + " initial training rows plus " + ..
+              string(MIN_FOLD) + " test rows; have " + string(n) + ") regardless of AR lookback. Load a longer dataset.");
+    end
+    min_train = max([round(0.4 * n), MIN_INIT_FLOOR, ar_req.min_split_cal_reliable]);
     max_folds = floor((n - min_train) / MIN_FOLD);
     if max_folds < 1 then
-        error("Walk-forward needs at least " + string(min_train + MIN_FOLD) + " rows for this " + ..
-              "setup (have " + string(n) + "). Load a longer dataset or use a shorter lookback.");
+        max_wf_lb = 0;
+        for cand_lb = 2:n
+            if 2 * cand_lb + 1 + max(10, ceil(0.25 * (cand_lb + 1))) <= n - MIN_FOLD then
+                max_wf_lb = cand_lb;
+            else
+                break;
+            end
+        end
+        hint_lb = "";
+        if max_wf_lb >= 2 then
+            hint_lb = " (max reliable lookback for walk-forward on " + string(n) + " rows is " + string(max_wf_lb) + ")";
+        end
+        error("Walk-forward needs at least " + string(min_train + MIN_FOLD) + " rows for statistically reliable AR(" + ..
+              string(ar_lookback) + ") (df >= " + string(ar_req.min_df_reliable) + " requires >= " + ..
+              string(ar_req.min_split_cal_reliable) + " initial training rows for " + string(ar_req.min_ar_reliable) + ..
+              " samples plus " + string(MIN_FOLD) + " test rows; have " + string(n) + ..
+              "). Load a longer dataset or lower AR lookback" + hint_lb + ".");
     end
     n_used = min(n_req, max_folds);
     reason = "";
@@ -1399,24 +1568,40 @@ endfunction
 // original API and its tests still work. The GUI uses walk_forward_all().
 function results = walk_forward_validate(data, model_type, n_folds, ar_lookback, ridge_lambda)
     if argn(2) < 5 then ridge_lambda = 1.0; end
+    if typeof(n_folds) <> "constant" | size(n_folds, "*") <> 1 | ~isreal(n_folds) | isnan(n_folds) | isinf(n_folds) | n_folds <> round(n_folds) | n_folds < 1 then
+        error("walk_forward_validate: n_folds must be a whole number >= 1.");
+    end
+    min_req_samples = 20;
     if model_type == "LR" then
         feat = build_lr_features(data);
         Xall = feat.X_raw; yall = feat.y; n = feat.n_valid;
+        min_req_samples = 20;
     elseif model_type == "RIDGE" then
         feat = build_ridge_features(data);
         Xall = feat.X_raw; yall = feat.y; n = feat.n_valid;
+        min_req_samples = 20;
     else
+        ar_req = ar_training_requirements(ar_lookback);
+        if or(isnan(data.close)) | or(isinf(data.close)) then
+            error("walk_forward_validate: close prices contain NaN or Inf values.");
+        end
         p = ar_lookback;
         n_data = data.n;
         n = n_data - p;
+        if n < ar_req.min_ar_reliable + n_folds then
+            error("walk_forward_validate: AR(" + string(p) + ") requires at least " + ..
+                  string(ar_req.min_split_cal_reliable + n_folds) + " rows for " + string(n_folds) + ..
+                  " fold(s) with df >= " + string(ar_req.min_df_reliable) + " (got " + string(n_data) + ").");
+        end
         Xall = zeros(n, p); yall = zeros(n, 1);
         for i = 1:n
             Xall(i, :) = data.close(i:i+p-1)';
             yall(i) = data.close(i+p);
         end
+        min_req_samples = ar_req.min_ar_reliable;
     end
 
-    min_train = max(20, round(n * 0.3));
+    min_train = max([20, round(n * 0.3), min_req_samples]);
     fold_size = floor((n - min_train) / n_folds);
     if fold_size < 1 then
         error("walk_forward_validate: not enough data for " + string(n_folds) + ..
@@ -1863,15 +2048,30 @@ function lines = format_model_results(r, naive_r, sig, validated)
         "Direction acc.:   " + fmt_pct(m.dir_acc, 1)];
     if r.model_type == "NAIVE" then
         lines = [lines; "Baseline:         this IS the naive forecast"];
-    else
+    elseif naive_r.metrics.rmse > 1e-12 then
         skill = (1 - m.rmse / naive_r.metrics.rmse) * 100;
         if skill > 0 then verdict = "beats"; else verdict = "does NOT beat"; end
         lines = [lines; "Naive RMSE:       " + fmt_num(naive_r.metrics.rmse, 4) + "  -> " + verdict + " naive (" + fmt_signed_pct(skill, 1) + ")"];
+    else
+        lines = [lines; "Naive RMSE:       " + fmt_num(naive_r.metrics.rmse, 4) + "  -> zero baseline error (flat test prices)"];
     end
     lines = [lines; ..
         "Train samples:    " + string(r.n_train); ..
         "Test samples:     " + string(r.n_test); ..
         "Model status:     " + status];
+    if isfield(r, "is_rank_deficient") & r.is_rank_deficient then
+        rk_str = "deficient";
+        if isfield(r.model, "design_rank") & isfield(r.model, "p") then
+            rk_str = string(r.model.design_rank) + "/" + string(r.model.p + 1);
+        end
+        lines = [lines; "Rank/Interval:    DEGENERATE -- rank-deficient design (" + rk_str + "); 0-variance deterministic series"];
+    elseif isfield(r, "is_degenerate_pi") & r.is_degenerate_pi then
+        lines = [lines; "Rank/Interval:    DEGENERATE -- zero training residual variance"];
+    end
+    if isfield(r, "is_statistically_reliable") & ~r.is_statistically_reliable & isfield(r.model, "df") then
+        lines = [lines; "Stat adequacy:    LOW df (df=" + string(r.model.df) + " < " + string(r.min_df_reliable) + ..
+                        " recommended for reliable ranking)"];
+    end
 endfunction
 
 
@@ -2097,8 +2297,12 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
                  "   with a near random walk. Statistical models did not discover sufficient"; ..
                  "   incremental signal to overcome parameter estimation variance."];
     else
-        skill = (1 - best_rmse / naive_rmse) * 100;
-        lines = [lines; "   RESULT: " + best_m + " outperformed the naive baseline on test RMSE by " + fmt_signed_pct(skill, 2) + "."];
+        if naive_rmse > 1e-12 then
+            skill = (1 - best_rmse / naive_rmse) * 100;
+            lines = [lines; "   RESULT: " + best_m + " outperformed the naive baseline on test RMSE by " + fmt_signed_pct(skill, 2) + "."];
+        else
+            lines = [lines; "   RESULT: " + best_m + " matched zero naive baseline error on flat test prices."];
+        end
         lines = [lines; "   Test RMSE: " + best_m + "=" + fmt_num(best_rmse, 4) + " vs Naive=" + fmt_num(naive_rmse, 4) + "."];
     end
 
@@ -2149,9 +2353,17 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
 
     // 6. Explicit disclaimers
     lines = [lines; " "; "6. METHODOLOGICAL LIMITATIONS:"];
+    data_note = "   - Bundled datasets are synthetic. NOT financial advice.";
+    if typeof(dq) == "st" & isfield(dq, "source_mode") then
+        if dq.source_mode == "LIVE_MARKET" then
+            data_note = "   - Market data supplied by " + dq.provider + ". Research only, NOT financial advice.";
+        elseif dq.source_mode == "MOCK_MARKET" then
+            data_note = "   - Offline mock market fixture for validation. NOT financial advice.";
+        end
+    end
     lines = [lines; "   - Assumes stationarity and frictionless execution at the daily close."; ..
              "   - Forecast intervals assume homoscedastic innovations."; ..
-             "   - Bundled datasets are synthetic. NOT financial advice."];
+             data_note];
 endfunction
 
 
@@ -2366,8 +2578,12 @@ function lines = build_report_lines(rep)
         for k = 1:size(d, 1); lines = append_line(lines, d(k)); end
     end
     lines = append_line(lines, rule);
-    lines = append_line(lines, "Educational tool, not financial advice. Bundled datasets are");
-    lines = append_line(lines, "synthetic. Historical results do not predict future returns.");
+    lines = append_line(lines, "Educational/research tool, not financial advice.");
+    if typeof(rep.dq) == "st" & isfield(rep.dq, "source_mode") & rep.dq.source_mode == "LIVE_MARKET" then
+        lines = append_line(lines, "Market feed: " + safe_str(rep.dq.provider) + ". Historical results do not predict future returns.");
+    else
+        lines = append_line(lines, "Bundled datasets are synthetic. Historical results do not predict future returns.");
+    end
 endfunction
 
 

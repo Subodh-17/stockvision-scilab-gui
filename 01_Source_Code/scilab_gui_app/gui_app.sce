@@ -406,7 +406,7 @@ function draw_comparison_chart()
     e = gce();
     e.children(2).background = color(43, 108, 176);    // first series: test window (steel blue)
     e.children(1).background = color(221, 107, 32);    // second series: walk-forward (warm amber)
-    ymax = max(vals) * 1.25;
+    ymax = max(max(vals) * 1.25, 1e-6);
     ax.data_bounds = [0.4, 0; nm + 0.6, ymax];
     ax.tight_limits = "on";
     ax.font_size = 2;
@@ -572,8 +572,9 @@ function refresh_interpretation()
 endfunction
 
 
-function refresh_ai_insights()
+function refresh_ai_insights(allow_ai)
     global gui app_state
+    if argn(2) < 1 then allow_ai = %f; end
     if ~has(app_state.data) then
         app_state.info_ai = ["No dataset loaded."];
     elseif ~has(app_state.analysis) then
@@ -597,7 +598,9 @@ function refresh_ai_insights()
         if isfield(app_state, "naive") && has(app_state.naive) then
             nv_data = app_state.naive;
         end
-        lines = ee_explain(app_state.data, app_state.analysis, nv_data, cmp_data, wf_data, bt_data, p, app_state.ai_mode);
+        run_mode = "offline";
+        if allow_ai then run_mode = app_state.ai_mode; end
+        lines = ee_explain(app_state.data, app_state.analysis, nv_data, cmp_data, wf_data, bt_data, p, run_mode);
         app_state.info_ai = lines;
         app_state.ai_explanation = lines;
     end
@@ -619,7 +622,7 @@ endfunction
 function refresh_comparison()
     global gui app_state
     if ~has(app_state.cmp) then
-        set_list(gui.lb_cmp, ["No comparison yet.", " ", "Click Compare Models to evaluate Naive, LR, AR and ES", ..
+        set_list(gui.lb_cmp, ["No comparison yet.", " ", "Click Compare Models to evaluate Naive, LR, AR, ES (and Ridge)", ..
                               "on the same data, split and test window."]);
         set_list(gui.lb_wf, ["No walk-forward validation yet.", " ", "Click Walk Forward Validation (or Compare Models)."]);
     else
@@ -747,20 +750,28 @@ function on_dataset_changed()
     app_state.custom_path = "";
     if app_state.dataset_idx == 4 then
         set(gui.ed_symbol, "string", "AAPL");
-        set_status("Selected Live US Stock (Twelve Data). Enter ticker (e.g. AAPL, MSFT) and click Fetch Live.", "info");
+        app_state.symbol = "AAPL"; app_state.exchange = "NASDAQ";
+        app_state.data = []; app_state.dq = [];
+        invalidate("all", "Selected Live US Stock (Twelve Data). Enter ticker (e.g. AAPL, MSFT) and click Fetch Live.");
         return;
     elseif app_state.dataset_idx == 5 then
         set(gui.ed_symbol, "string", "INFY");
-        set_status("Selected Live India NSE (Twelve Data). Enter ticker (e.g. INFY, RELIANCE) and click Fetch Live.", "info");
+        app_state.symbol = "INFY"; app_state.exchange = "NSE";
+        app_state.data = []; app_state.dq = [];
+        invalidate("all", "Selected Live India NSE (Twelve Data). Enter ticker (e.g. INFY, RELIANCE) and click Fetch Live.");
         return;
     elseif app_state.dataset_idx == 6 then
         set(gui.ed_symbol, "string", "RELIANCE");
-        set_status("Selected Live India BSE (Twelve Data). Enter ticker and click Fetch Live.", "info");
+        app_state.symbol = "RELIANCE"; app_state.exchange = "BSE";
+        app_state.data = []; app_state.dq = [];
+        invalidate("all", "Selected Live India BSE (Twelve Data). Enter ticker and click Fetch Live.");
         return;
     elseif app_state.dataset_idx == 7 then
         set(gui.ed_symbol, "string", "AAPL");
+        app_state.symbol = "AAPL"; app_state.exchange = "NASDAQ";
     elseif app_state.dataset_idx == 8 then
         set(gui.ed_symbol, "string", "INFY");
+        app_state.symbol = "INFY"; app_state.exchange = "NSE";
     end
 
     if load_current_dataset() then
@@ -811,22 +822,66 @@ function on_fetch_market_data()
 
     // Verify configuration before network request
     cfg = mda_load_config();
-    if cfg.api_key == "" | cfg.api_key == "YOUR_TWELVE_DATA_API_KEY_HERE" then
-        set_status("Twelve Data API key required for live fetch. Configure in config/market_data_config.json or set TWELVE_DATA_API_KEY.", "error");
+    prov_lower = "twelvedata";
+    if isfield(cfg, "provider") && typeof(cfg.provider) == "string" then
+        prov_lower = convstr(stripblanks(cfg.provider), "l");
+    end
+
+    cfg_problem = "";
+    cfg_title = "=== MARKET DATA CONFIGURATION REQUIRED ===";
+    cfg_status = "Twelve Data API key required for live fetch. Configure in config/market_data_config.json or set TWELVE_DATA_API_KEY.";
+    if prov_lower <> "twelvedata" then
+        cfg_title = "=== MARKET DATA CONFIGURATION ERROR ===";
+        if isfield(cfg, "config_error") && cfg.config_error <> "" then
+            cfg_problem = cfg.config_error;
+        else
+            cfg_problem = "Unsupported market data provider [" + stripblanks(cfg.provider) + "] (expected twelvedata).";
+        end
+        cfg_status = "Configuration error: " + cfg_problem;
+    elseif isfield(cfg, "config_error") && cfg.config_error <> "" && cfg.api_key == "" then
+        cfg_title = "=== MARKET DATA CONFIGURATION ERROR ===";
+        cfg_problem = cfg.config_error;
+        cfg_status = "Configuration error: " + cfg_problem;
+    elseif cfg.api_key == "" | mda_is_placeholder_key(cfg.api_key) then
+        if isfield(cfg, "key_state") && cfg.key_state == "placeholder" && isfield(cfg, "config_source") && cfg.config_source <> "defaults" then
+            cfg_problem = "Placeholder API key found in " + cfg.config_source + ". Replace it with your Twelve Data key.";
+            cfg_status = cfg_problem + " Configure in config/market_data_config.json or set TWELVE_DATA_API_KEY.";
+        elseif isfield(cfg, "key_state") && cfg.key_state == "empty" && isfield(cfg, "config_source") && cfg.config_source <> "defaults" then
+            cfg_problem = "Empty api_key field in " + cfg.config_source + ".";
+            cfg_status = cfg_problem + " Add your key to config/market_data_config.json or set TWELVE_DATA_API_KEY.";
+        else
+            cfg_problem = "No Twelve Data API key found (checked TWELVE_DATA_API_KEY and config/market_data_config.json).";
+        end
+    end
+
+    if prov_lower <> "twelvedata" | (isfield(cfg, "config_error") && cfg.config_error <> "" && cfg.api_key == "") | cfg.api_key == "" | mda_is_placeholder_key(cfg.api_key) then
+        set_status(cfg_status, "error");
+        if has(app_state.data) then
+            active_lines = [
+                "Active Dataset Preserved:";
+                "  Currently active: " + app_state.dataset_labels(app_state.dataset_idx);
+                "  You can continue offline analysis with the loaded dataset.";
+                "  (Click Run Analysis or Compare Models without an API key)."
+            ];
+        else
+            active_lines = [
+                "No Dataset Loaded (Live Market Placeholder Selected):";
+                "  Select Tech Growth, Blue Chip, Volatile, or Mock Market for offline analysis."
+            ];
+        end
         app_state.info_dq = [
-            "=== MARKET DATA CONFIGURATION REQUIRED ===";
+            cfg_title;
+            "";
+            "Details: " + cfg_problem;
             "";
             "Live market fetching requires a free Twelve Data API key:";
             "  1. Register for free at https://twelvedata.com (8 credits/min free tier).";
             "  2. Option A (File): Save to config/market_data_config.json:";
-            "     { ""provider"": ""twelvedata"", ""api_key"": ""YOUR_KEY_HERE"" }";
-            "  3. Option B (Environment): Set environment variable:";
-            "     $env:TWELVE_DATA_API_KEY = ""YOUR_KEY_HERE""";
+            "     { ""provider"": ""twelvedata"", ""api_key"": ""YOUR_ACTUAL_TWELVE_DATA_API_KEY"" }";
+            "  3. Option B (Environment): Set environment variable (highest precedence):";
+            "     $env:TWELVE_DATA_API_KEY = ""YOUR_ACTUAL_TWELVE_DATA_API_KEY""";
             "";
-            "Active Dataset Preserved:";
-            "  Currently active: " + app_state.dataset_labels(app_state.dataset_idx);
-            "  You can continue offline analysis with bundled synthetic datasets.";
-            "  (Click Run Analysis or Compare Models without an API key)."
+            active_lines
         ];
         show_info_tab("dq");
         return;
@@ -871,7 +926,11 @@ function on_model_changed()
     idx = get(gui.model_popup, "value");
     keys = ["LR", "AR", "ES", "RIDGE"];
     app_state.model_type = keys(idx);
-    invalidate("model", "Model changed -- click Run Analysis.");
+    if has(app_state.cmp) & ((app_state.model_type == "RIDGE") <> app_state.cmp.include_ridge) then
+        invalidate("all", "Model changed (comparison scope differs) -- click Run Analysis or Compare Models.");
+    else
+        invalidate("model", "Model changed -- click Run Analysis.");
+    end
 endfunction
 
 
@@ -943,7 +1002,13 @@ function on_run_analysis()
     if ~ok then set_status(msg, "error"); return; end
     [ok2, p, msg2] = read_params();
     if ~ok2 then set_status(msg2, "error"); return; end
-    app_state.ar_lookback = lb; app_state.n_folds = nf;
+    if lb <> app_state.ar_lookback then
+        app_state.ar_lookback = lb; app_state.n_folds = nf;
+        invalidate("all");
+    elseif nf <> app_state.n_folds then
+        app_state.n_folds = nf;
+        invalidate("cmp");
+    end
     set_status("Validating data...");
     split_cal = round(app_state.data.n * app_state.split_ratio);
     try
@@ -953,6 +1018,9 @@ function on_run_analysis()
         nv = run_model(app_state.data, "NAIVE", split_cal, lb, ES_ALPHA, ES_BETA);
     catch
         err = lasterror();
+        app_state.analysis = []; app_state.naive = []; app_state.signal = []; app_state.bt = [];
+        app_state.ai_explanation = [];
+        refresh_all();
         set_status("Analysis failed: " + err, "error");
         show_dialog("Analysis error", err, "error");
         return
@@ -970,7 +1038,13 @@ function ensure_comparison()
     global gui app_state ES_ALPHA ES_BETA
     [ok, lb, nf, msg] = read_model_params();
     if ~ok then error(msg); end
-    app_state.ar_lookback = lb; app_state.n_folds = nf;
+    if lb <> app_state.ar_lookback then
+        app_state.ar_lookback = lb; app_state.n_folds = nf;
+        invalidate("all");
+    elseif nf <> app_state.n_folds then
+        app_state.n_folds = nf;
+        invalidate("cmp");
+    end
     include_ridge = (app_state.model_type == "RIDGE");
     set_status("Training models and running walk-forward validation...");
     app_state.cmp = compare_models(app_state.data, app_state.split_ratio, lb, ES_ALPHA, ES_BETA, nf, include_ridge);
@@ -979,11 +1053,18 @@ endfunction
 
 function adopt_selected_model_from_comparison()
     // When Compare runs first, the chart/results panels still show the selected model.
+    // Strategy thresholds only format the display signal here and must not block Compare/WF (F-10).
     global app_state
     [ok, p, msg] = read_params();
-    if ~ok then return; end
+    if ~ok then p = struct("buy", 0.5, "sell", -0.5); end
     kmap = app_state.cmp.keys(2:$);
-    k = find(kmap == app_state.model_type) + 1;
+    matches = find(kmap == app_state.model_type);
+    if isempty(matches) then
+        ensure_comparison();
+        kmap = app_state.cmp.keys(2:$);
+        matches = find(kmap == app_state.model_type);
+    end
+    k = matches(1) + 1;
     app_state.analysis = app_state.cmp.results(k);
     app_state.naive = app_state.cmp.results(1);
     app_state.signal = make_signal(app_state.analysis, p);
@@ -995,13 +1076,15 @@ function on_compare()
     if ~has(app_state.data) then set_status("Load a dataset first.", "error"); return; end
     try
         ensure_comparison();
+        if ~has(app_state.analysis) then adopt_selected_model_from_comparison(); end
     catch
         err = lasterror();
+        app_state.cmp = []; app_state.ai_explanation = [];
+        refresh_all();
         set_status("Comparison failed: " + err, "error");
         show_dialog("Comparison error", err, "error");
         return
     end
-    if ~has(app_state.analysis) then adopt_selected_model_from_comparison(); end
     set_status("Updating dashboard...");
     refresh_all();
     rk = app_state.cmp.rank;
@@ -1016,13 +1099,15 @@ function on_walk_forward()
     if ~has(app_state.data) then set_status("Load a dataset first.", "error"); return; end
     try
         ensure_comparison();
+        if ~has(app_state.analysis) then adopt_selected_model_from_comparison(); end
     catch
         err = lasterror();
+        app_state.cmp = []; app_state.ai_explanation = [];
+        refresh_all();
         set_status("Walk-forward failed: " + err, "error");
         show_dialog("Walk-forward error", err, "error");
         return
     end
-    if ~has(app_state.analysis) then adopt_selected_model_from_comparison(); end
     refresh_all();
     wf = app_state.cmp.wf;
     msg = "Walk-forward validation complete: " + string(wf.n_used) + " fold(s)";
@@ -1065,7 +1150,7 @@ function on_ai_mode_changed()
     end
     app_state.ai_explanation = [];
     if app_state.info_tab == "ai" | app_state.info_tab == "insights" then
-        refresh_ai_insights();
+        refresh_ai_insights(%t);
     end
 endfunction
 
@@ -1117,6 +1202,7 @@ function rep = build_rep()
     // Everything an export needs, taken from the current dashboard state.
     global app_state ES_ALPHA ES_BETA
     [ok, p, msg] = read_params();
+    if ~ok then error(msg); end
     cfg = struct("split_ratio", app_state.split_ratio, "ar_lookback", app_state.ar_lookback, ..
                  "es_alpha", ES_ALPHA, "es_beta", ES_BETA, "n_folds", app_state.n_folds, ..
                  "buy", p.buy, "sell", p.sell, "cost", p.cost, "slip", p.slip, "capital", p.capital);
@@ -1352,7 +1438,7 @@ gui.title = uicontrol(gui.fig, "style", "text", "string", "  STOCKVISION V3", "u
     "position", [0 0.942 0.22 0.058], "backgroundcolor", GUI_HEAD, "foregroundcolor", [1 1 1], ..
     "fontsize", 24, "fontweight", "bold", "fontname", "Segoe UI", "horizontalalignment", "left");
 gui.subtitle = uicontrol(gui.fig, "style", "text", "units", "normalized", ..
-    "string", "Quantitative Research & Forecasting Terminal  |  Linear Regression, AR & Holt Exp. Smoothing vs Naive Baseline  |  Scilab 2026", ..
+    "string", "Quantitative Research & Forecasting Terminal  |  LR, Ridge (L2), AR & Holt Exp. Smoothing vs Naive Baseline  |  Scilab 2026", ..
     "position", [0.22 0.942 0.78 0.058], "backgroundcolor", GUI_HEAD, "foregroundcolor", [0.82 0.88 0.98], ..
     "fontsize", 13, "fontname", "Segoe UI", "horizontalalignment", "left");
 

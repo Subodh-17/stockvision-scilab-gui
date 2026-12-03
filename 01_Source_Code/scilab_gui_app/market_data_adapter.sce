@@ -15,15 +15,19 @@
 // ============================================================================
 global MDA_SCRIPT_DIR;
 try
-    MDA_SCRIPT_DIR = get_absolute_file_path("market_data_adapter.sce");
+    _mda_loaded_dir = get_absolute_file_path("market_data_adapter.sce");
+    if typeof(_mda_loaded_dir) == "string" & size(_mda_loaded_dir, "*") == 1 & _mda_loaded_dir <> "" & isdir(_mda_loaded_dir) then
+        MDA_SCRIPT_DIR = _mda_loaded_dir;
+    end
 catch
-    if ~exists("MDA_SCRIPT_DIR") then MDA_SCRIPT_DIR = ""; end
+    if ~exists("MDA_SCRIPT_DIR") | typeof(MDA_SCRIPT_DIR) <> "string" then MDA_SCRIPT_DIR = ""; end
 end
+clear _mda_loaded_dir;
 
 // Ensure parse_iso_date helper from model_engine.sce is available if loaded standalone
 if ~exists("parse_iso_date") then
     try
-        if MDA_SCRIPT_DIR <> "" & isfile(MDA_SCRIPT_DIR + "model_engine.sce") then
+        if typeof(MDA_SCRIPT_DIR) == "string" & MDA_SCRIPT_DIR <> "" & isfile(MDA_SCRIPT_DIR + "model_engine.sce") then
             exec(MDA_SCRIPT_DIR + "model_engine.sce", -1);
         elseif isfile(pwd() + filesep() + "model_engine.sce") then
             exec(pwd() + filesep() + "model_engine.sce", -1);
@@ -38,67 +42,77 @@ end
 // 1. Path and Directory Helpers
 // ---------------------------------------------------------------------------
 
-function p = mda_adapter_dir()
-    // Returns the directory containing this script.
-    global MDA_SCRIPT_DIR APP_DIR;
-    if exists("MDA_SCRIPT_DIR") & MDA_SCRIPT_DIR <> "" & isdir(MDA_SCRIPT_DIR) then
-        p = MDA_SCRIPT_DIR;
-        return;
-    end
-    if exists("APP_DIR") & APP_DIR <> "" & isdir(APP_DIR) then
-        p = APP_DIR;
-        return;
-    end
+function d_out = mda_norm_dir(d_in)
+    // Returns normalized existing directory ending in filesep(), or "" if invalid.
+    d_out = "";
+    if typeof(d_in) <> "string" | size(d_in, "*") <> 1 then return; end
+    s = stripblanks(d_in);
+    if s == "" then return; end
+    if ~isdir(s) then return; end
     try
-        p = get_absolute_file_path("market_data_adapter.sce");
+        s = fullpath(s);
+    catch
+    end
+    if part(s, length(s)) <> "/" & part(s, length(s)) <> "\" then
+        s = s + filesep();
+    end
+    if isdir(s) then d_out = s; end
+endfunction
+
+
+function p = mda_adapter_dir()
+    // Returns the directory containing this script safely regardless of CWD or cleared globals.
+    global MDA_SCRIPT_DIR APP_DIR;
+    p = mda_norm_dir(MDA_SCRIPT_DIR);
+    if p <> "" then return; end
+
+    p = mda_norm_dir(APP_DIR);
+    if p <> "" & isfile(p + "market_data_adapter.sce") then
         MDA_SCRIPT_DIR = p;
         return;
-    catch
-        cand = pwd() + filesep();
-        if isfile(cand + "market_data_adapter.sce") then
-            p = cand;
-            return;
-        end
-        if isdir(cand + "01_Source_Code" + filesep() + "scilab_gui_app") then
-            p = cand + "01_Source_Code" + filesep() + "scilab_gui_app" + filesep();
-            return;
-        end
-        p = cand;
     end
+
+    try
+        p = mda_norm_dir(get_absolute_file_path("market_data_adapter.sce"));
+        if p <> "" then
+            MDA_SCRIPT_DIR = p;
+            return;
+        end
+    catch
+    end
+
+    cwd_dir = mda_norm_dir(pwd());
+    cands = [cwd_dir;
+             cwd_dir + "01_Source_Code" + filesep() + "scilab_gui_app" + filesep();
+             cwd_dir + ".." + filesep() + "scilab_gui_app" + filesep()];
+    for i = 1:size(cands, 1)
+        cand_norm = mda_norm_dir(cands(i));
+        if cand_norm <> "" & isfile(cand_norm + "market_data_adapter.sce") then
+            p = cand_norm;
+            MDA_SCRIPT_DIR = p;
+            return;
+        end
+    end
+    p = cwd_dir;
 endfunction
 
 
 function p = mda_project_root()
-    // Locates the project root (contains config/ or 01_Source_Code/).
+    // Locates the normalized project root (contains config/ or 01_Source_Code/).
     adir = mda_adapter_dir();
-    // 1. Check 2 levels up from adapter dir (e.g. 01_Source_Code/scilab_gui_app/ -> repo root)
-    cand = adir + ".." + filesep() + ".." + filesep();
-    if isdir(cand + "config") | isdir(cand + "01_Source_Code") then
-        p = cand;
-        return;
-    end
-    // 2. Check 1 level up from adapter dir
-    cand = adir + ".." + filesep();
-    if isdir(cand + "config") | isdir(cand + "01_Source_Code") then
-        p = cand;
-        return;
-    end
-    // 3. Check adapter dir itself
-    if isdir(adir + "config") then
-        p = adir;
-        return;
-    end
-    // 4. Check pwd()
-    cand = pwd() + filesep();
-    if isdir(cand + "config") | isdir(cand + "01_Source_Code") then
-        p = cand;
-        return;
-    end
-    // 5. Check 2 levels up from pwd()
-    cand = pwd() + filesep() + ".." + filesep() + ".." + filesep();
-    if isdir(cand + "config") | isdir(cand + "01_Source_Code") then
-        p = cand;
-        return;
+    cwd_dir = mda_norm_dir(pwd());
+    cands = [adir + ".." + filesep() + ".." + filesep();
+             adir + ".." + filesep();
+             adir;
+             cwd_dir;
+             cwd_dir + ".." + filesep();
+             cwd_dir + ".." + filesep() + ".." + filesep()];
+    for i = 1:size(cands, 1)
+        cand = mda_norm_dir(cands(i));
+        if cand <> "" & (isdir(cand + "config") | isdir(cand + "01_Source_Code")) then
+            p = cand;
+            return;
+        end
     end
     p = adir;
 endfunction
@@ -120,42 +134,190 @@ function cfg = mda_default_config()
     cfg.base_url = "https://api.twelvedata.com";
     cfg.config_source = "defaults";
     cfg.config_error = "";
+    cfg.key_state = "missing";
+endfunction
+
+
+function out_s = mda_trim_key_edges(s)
+    // Trims spaces, tabs, CR, LF, and one matching pair of enclosing quotes.
+    out_s = "";
+    if typeof(s) <> "string" | size(s, "*") <> 1 then return; end
+    codes = asciimat(s);
+    n = size(codes, "*");
+    if n == 0 then return; end
+    i1 = 1;
+    while i1 <= n & or(codes(i1) == [9, 10, 13, 32])
+        i1 = i1 + 1;
+    end
+    i2 = n;
+    while i2 >= i1 & or(codes(i2) == [9, 10, 13, 32])
+        i2 = i2 - 1;
+    end
+    if i1 > i2 then return; end
+    out_s = part(s, i1:i2);
+    if length(out_s) >= 2 then
+        c_first = part(out_s, 1);
+        c_last = part(out_s, length(out_s));
+        if (c_first == """" & c_last == """") | (c_first == "''" & c_last == "''") then
+            out_s = part(out_s, 2:length(out_s)-1);
+            codes2 = asciimat(out_s);
+            n2 = size(codes2, "*");
+            j1 = 1;
+            while j1 <= n2 & or(codes2(j1) == [9, 10, 13, 32])
+                j1 = j1 + 1;
+            end
+            j2 = n2;
+            while j2 >= j1 & or(codes2(j2) == [9, 10, 13, 32])
+                j2 = j2 - 1;
+            end
+            if j1 > j2 then out_s = ""; else out_s = part(out_s, j1:j2); end
+        end
+    end
+endfunction
+
+
+function is_ph = mda_is_placeholder_key(k)
+    // Returns %t if k matches any documented StockVision placeholder token.
+    is_ph = %f;
+    if typeof(k) <> "string" | size(k, "*") <> 1 then return; end
+    kl = convstr(mda_trim_key_edges(k), "l");
+    if kl == "" then return; end
+    placeholders = ["your_twelve_data_api_key_here", ..
+                    "your_actual_twelve_data_api_key", ..
+                    "your_key_here", ..
+                    "your_api_key", ..
+                    "your_api_key_here", ..
+                    "replace_me", ..
+                    "change_me", ..
+                    "<api_key>", ..
+                    "twelve_data_api_key"];
+    is_ph = or(kl == placeholders);
+endfunction
+
+
+function [clean_k, state, err_msg] = mda_validate_key_value(raw_val)
+    // Normalizes and validates an API key field without echoing its contents in errors.
+    clean_k = "";
+    state = "empty";
+    err_msg = "";
+    if typeof(raw_val) == "constant" & isempty(raw_val) then
+        // JSON null maps cleanly to empty unconfigured state
+        return;
+    end
+    if typeof(raw_val) <> "string" | size(raw_val, "*") <> 1 then
+        state = "invalid";
+        err_msg = "Invalid api_key value (expected a single JSON string).";
+        return;
+    end
+    k = mda_trim_key_edges(raw_val);
+    if k == "" then
+        state = "empty";
+        return;
+    end
+    if mda_is_placeholder_key(k) then
+        state = "placeholder";
+        return;
+    end
+    kc = asciimat(k);
+    if or(kc < 33 | kc == 127) then
+        state = "invalid";
+        err_msg = "Invalid Twelve Data API key (whitespace or control characters are not allowed).";
+        return;
+    end
+    for bad_ch = ["&", "?", "#", "="]
+        if strindex(k, bad_ch) <> [] then
+            state = "invalid";
+            err_msg = "Invalid Twelve Data API key (URL delimiter characters are not allowed).";
+            return;
+        end
+    end
+    clean_k = k;
+    state = "valid";
+endfunction
+
+
+function [env_k, env_state, env_err] = mda_read_dotenv_key(dotenv_path)
+    // Safely reads TWELVE_DATA_API_KEY from an optional .env file if present.
+    env_k = "";
+    env_state = "missing";
+    env_err = "";
+    if ~isfile(dotenv_path) then return; end
+    try
+        lines = mgetl(dotenv_path);
+    catch
+        return;
+    end
+    for i = 1:size(lines, 1)
+        ln = stripblanks(strsubst(lines(i), ascii(13), ""));
+        if ln == "" | part(ln, 1) == "#" then continue; end
+        if length(ln) > 7 & convstr(part(ln, 1:7), "l") == "export " then
+            ln = stripblanks(part(ln, 8:length(ln)));
+        end
+        eq_pos = strindex(ln, "=");
+        if isempty(eq_pos) then continue; end
+        kname = stripblanks(part(ln, 1:eq_pos(1)-1));
+        if kname == "TWELVE_DATA_API_KEY" then
+            raw_v = "";
+            if eq_pos(1) < length(ln) then
+                raw_v = part(ln, eq_pos(1)+1:length(ln));
+            end
+            [env_k, env_state, env_err] = mda_validate_key_value(raw_v);
+            return;
+        end
+    end
 endfunction
 
 
 function cfg = mda_load_config(custom_path)
-    // Loads configuration from JSON file or environment variables.
+    // Loads Twelve Data configuration deterministically.
+    // Precedence: Process env TWELVE_DATA_API_KEY > JSON config > optional .env file.
     cfg = mda_default_config();
 
-    config_path = "";
-    if argn(2) >= 1 & custom_path <> "" then
-        if isfile(custom_path) then config_path = custom_path; end
+    has_custom = %f;
+    if argn(2) >= 1 && typeof(custom_path) == "string" && size(custom_path, "*") == 1 then
+        if stripblanks(custom_path) <> "" then
+            has_custom = %t;
+        end
     end
-    if config_path == "" then
-        root = mda_project_root();
-        cand1 = root + "config" + filesep() + "market_data_config.json";
-        cand2 = root + "market_data_config.json";
-        cand3 = mda_adapter_dir() + ".." + filesep() + ".." + filesep() + "config" + filesep() + "market_data_config.json";
-        cand4 = pwd() + filesep() + "config" + filesep() + "market_data_config.json";
-        cand5 = pwd() + filesep() + "market_data_config.json";
+    config_path = "";
+    is_example_cfg = %f;
 
-        candidates = [cand1; cand2; cand3; cand4; cand5];
+    if has_custom then
+        cp_trim = stripblanks(custom_path);
+        if isfile(cp_trim) then
+            config_path = cp_trim;
+            try config_path = fullpath(config_path); catch end
+        else
+            cfg.config_source = cp_trim;
+            cfg.config_error = "Configuration file not found: " + cp_trim;
+        end
+    else
+        root = mda_project_root();
+        adir = mda_adapter_dir();
+        cwd_dir = mda_norm_dir(pwd());
+        candidates = [root + "config" + filesep() + "market_data_config.json";
+                      root + "market_data_config.json";
+                      adir + ".." + filesep() + ".." + filesep() + "config" + filesep() + "market_data_config.json";
+                      cwd_dir + "config" + filesep() + "market_data_config.json";
+                      cwd_dir + "market_data_config.json"];
         for i = 1:size(candidates, 1)
             if isfile(candidates(i)) then
                 config_path = candidates(i);
+                try config_path = fullpath(config_path); catch end
                 break;
             end
         end
 
-        // Fallback to example configuration if active config does not exist
+        // Fallback to example configuration only to inherit defaults (never as an API key)
         if config_path == "" then
-            ex1 = root + "config" + filesep() + "market_data_config.json.example";
-            ex2 = root + "market_data_config.json.example";
-            ex3 = mda_adapter_dir() + ".." + filesep() + ".." + filesep() + "config" + filesep() + "market_data_config.json.example";
-            ex_candidates = [ex1; ex2; ex3];
+            ex_candidates = [root + "config" + filesep() + "market_data_config.json.example";
+                             root + "market_data_config.json.example";
+                             adir + ".." + filesep() + ".." + filesep() + "config" + filesep() + "market_data_config.json.example"];
             for i = 1:size(ex_candidates, 1)
                 if isfile(ex_candidates(i)) then
                     config_path = ex_candidates(i);
+                    try config_path = fullpath(config_path); catch end
+                    is_example_cfg = %t;
                     break;
                 end
             end
@@ -166,43 +328,94 @@ function cfg = mda_load_config(custom_path)
         try
             lines = mgetl(config_path);
             raw = strcat(lines, "");
+            if stripblanks(raw) == "" then
+                error("Empty JSON file");
+            end
             parsed = fromJSON(raw);
-            if isfield(parsed, "provider") then cfg.provider = parsed.provider; end
-            if isfield(parsed, "api_key") then
-                raw_k = stripblanks(string(parsed.api_key));
-                // Strip optional enclosing quotes
-                if length(raw_k) >= 2 then
-                    if (part(raw_k, 1) == """" & part(raw_k, length(raw_k)) == """") | ..
-                       (part(raw_k, 1) == "''" & part(raw_k, length(raw_k)) == "''") then
-                        raw_k = stripblanks(part(raw_k, 2:length(raw_k)-1));
+            if typeof(parsed) <> "st" then
+                cfg.config_source = config_path;
+                cfg.config_error = "Invalid JSON config (expected JSON object) at: " + config_path;
+            else
+                if isfield(parsed, "provider") then
+                    if typeof(parsed.provider) == "string" & size(parsed.provider, "*") == 1 then
+                        prov_str = stripblanks(parsed.provider);
+                        if prov_str <> "" then cfg.provider = prov_str; end
+                        if convstr(cfg.provider, "l") <> "twelvedata" then
+                            cfg.config_error = "Unsupported market data provider [" + cfg.provider + "] in: " + config_path + " (expected twelvedata).";
+                        end
+                    elseif ~(typeof(parsed.provider) == "constant" & isempty(parsed.provider)) then
+                        cfg.config_error = "Invalid provider field in: " + config_path + " (expected string ""twelvedata"").";
                     end
                 end
-                if raw_k <> "" & raw_k <> "YOUR_TWELVE_DATA_API_KEY_HERE" then
-                    cfg.api_key = raw_k;
+
+                if isfield(parsed, "api_key") then
+                    [clean_k, k_state, k_err] = mda_validate_key_value(parsed.api_key);
+                    cfg.key_state = k_state;
+                    if k_state == "valid" then
+                        cfg.api_key = clean_k;
+                    elseif k_state == "invalid" & cfg.config_error == "" then
+                        cfg.config_error = k_err + " (in " + config_path + ")";
+                    end
+                elseif ~is_example_cfg then
+                    cfg.key_state = "missing";
                 end
+
+                if isfield(parsed, "cache_enabled") & typeof(parsed.cache_enabled) == "boolean" then cfg.cache_enabled = parsed.cache_enabled; end
+                if isfield(parsed, "cache_ttl_hours") & typeof(parsed.cache_ttl_hours) == "constant" & ~isempty(parsed.cache_ttl_hours) then cfg.cache_ttl_hours = parsed.cache_ttl_hours; end
+                if isfield(parsed, "default_outputsize") & typeof(parsed.default_outputsize) == "constant" & ~isempty(parsed.default_outputsize) then cfg.default_outputsize = parsed.default_outputsize; end
+                if isfield(parsed, "attribution") & typeof(parsed.attribution) == "string" then cfg.attribution = parsed.attribution; end
+                if isfield(parsed, "base_url") & typeof(parsed.base_url) == "string" & stripblanks(parsed.base_url) <> "" then cfg.base_url = stripblanks(parsed.base_url); end
+                cfg.config_source = config_path;
+                if is_example_cfg then cfg.key_state = "missing"; end
             end
-            if isfield(parsed, "cache_enabled") then cfg.cache_enabled = parsed.cache_enabled; end
-            if isfield(parsed, "cache_ttl_hours") then cfg.cache_ttl_hours = parsed.cache_ttl_hours; end
-            if isfield(parsed, "default_outputsize") then cfg.default_outputsize = parsed.default_outputsize; end
-            if isfield(parsed, "attribution") then cfg.attribution = parsed.attribution; end
-            if isfield(parsed, "base_url") then cfg.base_url = parsed.base_url; end
-            cfg.config_source = config_path;
         catch
+            cfg.config_source = config_path;
             cfg.config_error = "Malformed JSON config at: " + config_path;
         end
     end
 
-    // Environment variable overrides file config (for CI/CD or secure terminals)
-    env_key = stripblanks(getenv("TWELVE_DATA_API_KEY", ""));
-    if length(env_key) >= 2 then
-        if (part(env_key, 1) == """" & part(env_key, length(env_key)) == """") | ..
-           (part(env_key, 1) == "''" & part(env_key, length(env_key)) == "''") then
-            env_key = stripblanks(part(env_key, 2:length(env_key)-1));
+    // Optional .env fallback when no custom_path, no active JSON key, and no config error
+    if ~has_custom & cfg.api_key == "" & cfg.config_error == "" then
+        root = mda_project_root();
+        cwd_dir = mda_norm_dir(pwd());
+        dotenv_cands = [root + ".env"; cwd_dir + ".env"];
+        for i = 1:size(dotenv_cands, 1)
+            [dk, d_state, d_err] = mda_read_dotenv_key(dotenv_cands(i));
+            if d_state == "valid" then
+                cfg.api_key = dk;
+                cfg.key_state = "valid";
+                cfg.config_source = dotenv_cands(i) + " (TWELVE_DATA_API_KEY)";
+                break;
+            elseif d_state == "invalid" then
+                cfg.key_state = "invalid";
+                cfg.config_error = d_err + " (in " + dotenv_cands(i) + ")";
+                break;
+            elseif (d_state == "placeholder" | d_state == "empty") & cfg.key_state == "missing" then
+                cfg.key_state = d_state;
+            end
         end
     end
-    if env_key <> "" & env_key <> "YOUR_TWELVE_DATA_API_KEY_HERE" then
-        cfg.api_key = env_key;
-        cfg.config_source = "environment: TWELVE_DATA_API_KEY";
+
+    // Process environment variable overrides lower-precedence sources (empty/placeholder ignored)
+    raw_env = getenv("TWELVE_DATA_API_KEY", "");
+    if raw_env <> "" then
+        [ek, e_state, e_err] = mda_validate_key_value(raw_env);
+        if e_state == "valid" then
+            cfg.api_key = ek;
+            cfg.key_state = "valid";
+            cfg.config_source = "environment: TWELVE_DATA_API_KEY";
+            // Clear prior JSON/file-not-found error unless provider itself was invalid
+            if strindex(cfg.config_error, "Unsupported market data provider") == [] then
+                cfg.config_error = "";
+            end
+        elseif e_state == "invalid" then
+            if cfg.api_key == "" then
+                cfg.key_state = "invalid";
+                cfg.config_error = "TWELVE_DATA_API_KEY environment variable: " + e_err;
+            end
+        elseif cfg.api_key == "" & cfg.key_state == "missing" then
+            cfg.key_state = e_state;
+        end
     end
 endfunction
 
@@ -227,10 +440,20 @@ function cdir = mda_ensure_cache_dir()
 endfunction
 
 
+function tok = mda_safe_filename_token(s)
+    // Replaces path-unsafe characters with underscores for local cache filenames.
+    tok = stripblanks(s);
+    for ch = ["/", "\", ":", "*", "?", """", "<", ">", "|", " "]
+        tok = strsubst(tok, ch, "_");
+    end
+    tok = strsubst(tok, "..", "_");
+endfunction
+
+
 function fpath = mda_cache_path(symbol, exchange, outputsize)
     cdir = mda_ensure_cache_dir();
-    sym_clean = convstr(stripblanks(symbol), "u");
-    exch_clean = convstr(stripblanks(exchange), "u");
+    sym_clean = mda_safe_filename_token(convstr(stripblanks(symbol), "u"));
+    exch_clean = mda_safe_filename_token(convstr(stripblanks(exchange), "u"));
     if exch_clean == "" then exch_clean = "AUTO"; end
     fname = sym_clean + "_" + exch_clean + "_" + string(outputsize) + ".json";
     fpath = cdir + fname;
@@ -313,17 +536,18 @@ function clean_msg = mda_sanitize_error(err_raw, api_key)
     end
     clean_msg = stripblanks(clean_msg);
 
-    // 1. Mask explicit apikey query param pattern if present
+    // 1. Mask explicit query param or auth header patterns case-insensitively if present
     try
-        clean_msg = strsubst(clean_msg, "/apikey=[^& \t\r\n]+/", "apikey=***MASKED***", "r");
-        clean_msg = strsubst(clean_msg, "/api_key=[^& \t\r\n]+/", "api_key=***MASKED***", "r");
+        clean_msg = strsubst(clean_msg, "/(?i)apikey=[^& \t\r\n]+/", "apikey=***MASKED***", "r");
+        clean_msg = strsubst(clean_msg, "/(?i)api_key=[^& \t\r\n]+/", "api_key=***MASKED***", "r");
+        clean_msg = strsubst(clean_msg, "/(?i)authorization\s*:\s*[^\r\n]+/", "Authorization: ***MASKED***", "r");
     catch
         // In case regex engine throws on unexpected pattern
     end
 
     // 2. If api_key is non-empty and non-trivial (length >= 4), strip any raw occurrence
     if argn(2) >= 2 & typeof(api_key) == "string" then
-        key_trimmed = stripblanks(api_key);
+        key_trimmed = mda_trim_key_edges(api_key);
         if length(key_trimmed) >= 4 & key_trimmed <> "demo" then
             clean_msg = strsubst(clean_msg, key_trimmed, "***MASKED_API_KEY***");
         end
@@ -334,6 +558,25 @@ endfunction
 // ---------------------------------------------------------------------------
 // 5. Response Parsing, Validation, and Engine Normalization
 // ---------------------------------------------------------------------------
+
+function num = mda_to_double(val)
+    // Safely converts a scalar JSON string or numeric field to double; %nan on invalid.
+    num = %nan;
+    if size(val, "*") <> 1 then return; end
+    t = typeof(val);
+    if t == "constant" then
+        if ~isnan(val) & ~isinf(val) then num = val; end
+    elseif t == "string" then
+        s = stripblanks(val);
+        if s == "" then return; end
+        if exists("is_valid_number_string") then
+            if ~is_valid_number_string(s) then return; end
+        end
+        v = strtod(s);
+        if ~isnan(v) & ~isinf(v) then num = v; end
+    end
+endfunction
+
 
 function data = mda_parse_timeseries_response(res, requested_symbol, requested_exchange, is_cache_hit)
     // Validates a parsed Twelve Data struct response and normalizes it into
@@ -377,7 +620,12 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
         error("Market data error: response payload does not contain a ''values'' array.");
     end
 
-    n_raw = size(res.values, 2);
+    is_list_vals = (typeof(res.values) == "list");
+    if is_list_vals then
+        n_raw = size(res.values);
+    else
+        n_raw = size(res.values, "*");
+    end
     if n_raw == 0 then
         error("Market data error: provider returned 0 price observations for [" + ..
               requested_symbol + "]. Verify that the market is open or symbol is active.");
@@ -419,7 +667,7 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
             continue;
         end
 
-        dt_str = stripblanks(bar.datetime);
+        dt_str = stripblanks(string(bar.datetime));
         // If datetime contains time component (e.g. YYYY-MM-DD HH:MM:SS), take YYYY-MM-DD
         if length(dt_str) >= 10 then
             dt_str = part(dt_str, 1:10);
@@ -431,11 +679,11 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
             continue;
         end
 
-        o = strtod(bar.open);
-        h = strtod(bar.high);
-        l = strtod(bar.low);
-        c = strtod(bar.close);
-        v = strtod(bar.volume);
+        o = mda_to_double(bar.open);
+        h = mda_to_double(bar.high);
+        l = mda_to_double(bar.low);
+        c = mda_to_double(bar.close);
+        v = mda_to_double(bar.volume);
 
         if isnan(o) | isnan(h) | isnan(l) | isnan(c) | isnan(v) then
             n_bad_numeric = n_bad_numeric + 1;
@@ -458,7 +706,11 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
         dates_raw(k) = dt_str;
         open_raw(k) = o; high_raw(k) = h; low_raw(k) = l;
         close_raw(k) = c; volume_raw(k) = v;
-        serial_raw(k) = y * 372 + m * 31 + d;
+        if exists("iso_to_days") then
+            serial_raw(k) = iso_to_days(y, m, d);
+        else
+            serial_raw(k) = y * 372 + m * 31 + d;
+        end
     end
 
     n_kept = k;
@@ -503,6 +755,7 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
         dates_kept = dates_kept(sort_idx); open_kept = open_kept(sort_idx);
         high_kept = high_kept(sort_idx); low_kept = low_kept(sort_idx);
         close_kept = close_kept(sort_idx); volume_kept = volume_kept(sort_idx);
+        serial_kept = sorted_serial;
         warnings = [warnings; "Market bars were re-sorted into strict ascending chronological order."];
     end
 
@@ -599,6 +852,11 @@ function data = mda_fetch_market_data(symbol, exchange, outputsize, force_refres
     if symbol == "" then
         error("Market data error: symbol cannot be empty.");
     end
+    for bad_ch = ["&", "?", "=", "#", " ", ascii(9), ".."]
+        if strindex(symbol, bad_ch) <> [] | strindex(exchange, bad_ch) <> [] then
+            error("Market data error: invalid characters in ticker symbol or exchange.");
+        end
+    end
 
     if argn(2) < 3 then outputsize = 120; end
     if argn(2) < 4 then force_refresh = %f; end
@@ -621,14 +879,26 @@ function data = mda_fetch_market_data(symbol, exchange, outputsize, force_refres
         end
     end
 
-    // Live fetch requires an API key
-    if cfg.api_key == "" | cfg.api_key == "YOUR_TWELVE_DATA_API_KEY_HERE" then
+    // Verify provider and configuration before network fetch
+    if isfield(cfg, "provider") && typeof(cfg.provider) == "string" && convstr(stripblanks(cfg.provider), "l") <> "twelvedata" then
+        error("Market data configuration error: Unsupported provider [" + stripblanks(cfg.provider) + "] (expected twelvedata).");
+    end
+    if isfield(cfg, "config_error") && cfg.config_error <> "" && cfg.api_key == "" then
+        error("Market data configuration error: " + cfg.config_error);
+    end
+
+    // Live fetch requires a valid API key
+    [fk_clean, fk_state, fk_err] = mda_validate_key_value(cfg.api_key);
+    if fk_state == "invalid" then
+        error("Market data configuration error: " + fk_err);
+    elseif fk_state <> "valid" then
         error("Market data configuration required: No Twelve Data API key configured." + ..
               ascii(10) + "To enable live data:" + ..
               ascii(10) + "1. Obtain a free API key at https://twelvedata.com (free 8 credits/min)." + ..
               ascii(10) + "2. Save it in config/market_data_config.json or set TWELVE_DATA_API_KEY." + ..
               ascii(10) + "You can also switch to bundled synthetic datasets (Tech Growth, Blue Chip, Volatile).");
     end
+    cfg.api_key = fk_clean;
 
     // Build URL
     url = cfg.base_url + "/time_series?symbol=" + symbol + "&interval=1day&outputsize=" + ..

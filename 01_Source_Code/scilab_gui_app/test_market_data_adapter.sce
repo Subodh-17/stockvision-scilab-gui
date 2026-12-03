@@ -427,6 +427,149 @@ clean_err = mda_sanitize_error(err_with_secret, secret_key);
 assert_true(strindex(clean_err, secret_key) == [], "Secret key is redacted from error text");
 assert_true(strindex(clean_err, "***MASKED") <> [], "Error text contains masked marker");
 
+// 11. Audit Sprint Regression Tests: Numeric JSON, List Payloads, Null Key, Safe Paths & Unsorted Gaps
+// 11a. Numeric OHLCV fields & unsorted chronological gap detection
+num_payload = struct("meta", struct("symbol", "TESTNUM", "exchange", "NASDAQ", "currency", "USD", "exchange_timezone", "UTC"), ..
+                     "values", list());
+for dd = 20:-1:1
+    num_payload.values($+1) = struct("datetime", msprintf("2025-02-%02d", dd), "open", 100+dd, "high", 102+dd, "low", 99+dd, "close", 101+dd, "volume", 5000);
+end
+for dd = 10:-1:1
+    num_payload.values($+1) = struct("datetime", msprintf("2025-01-%02d", dd), "open", 90+dd, "high", 92+dd, "low", 89+dd, "close", 91+dd, "volume", 5000);
+end
+d_num_list = mda_parse_timeseries_response(num_payload, "TESTNUM", "NASDAQ", %f);
+assert_equal_val(d_num_list.n, 30, "mda_parse_timeseries_response handles list() and numeric OHLCV fields");
+assert_equal_val(d_num_list.quality.date_gaps, 1, "mda_parse_timeseries_response preserves true date gap on unsorted bars");
+
+// 11b. Null api_key in JSON defaults cleanly to empty string "" (never [])
+null_cfg_path = TMPDIR + filesep() + "sv_null_key_cfg.json";
+mputl("{""provider"":""twelvedata"",""api_key"":null}", null_cfg_path);
+cfg_null = mda_load_config(null_cfg_path);
+assert_true(typeof(cfg_null.api_key) == "string" & cfg_null.api_key == "", "Null JSON api_key resolves safely to empty string");
+
+// 11c. Cache path sanitization for unsafe symbol tokens & fetch URL guard
+safe_cache_p = mda_cache_path("BTC/USD", "AUTO", 120);
+assert_true(strindex(basename(safe_cache_p), "/") == [] & strindex(basename(safe_cache_p), "\") == [], "mda_cache_path sanitizes slash characters");
+bad_sym_caught = %f;
+try
+    mda_fetch_market_data("AAPL&bad=1", "NASDAQ", 120, %f);
+catch
+    bad_sym_caught = %t;
+end
+assert_true(bad_sym_caught, "mda_fetch_market_data rejects URL-unsafe query characters in symbol");
+
+
+// ---------------------------------------------------------------------------
+// Group 8: Twelve Data Configuration Resolution, Precedence & Diagnostics
+// ---------------------------------------------------------------------------
+mprintf("\n--- Group 8: Twelve Data Configuration Resolution & Diagnostics ---\n");
+
+// 12a. Cleared globals + unrelated CWD must never crash mda_adapter_dir / mda_project_root
+orig_pwd_12 = pwd();
+orig_env_12 = getenv("TWELVE_DATA_API_KEY", "");
+setenv("TWELVE_DATA_API_KEY", "");
+clearglobal MDA_SCRIPT_DIR APP_DIR;
+no_crash_clr = %t;
+root_after_clr = "";
+try
+    chdir(TMPDIR);
+    adir_clr = mda_adapter_dir();
+    root_after_clr = mda_project_root();
+    chdir(orig_pwd_12);
+catch
+    chdir(orig_pwd_12);
+    no_crash_clr = %f;
+end
+// Restore MDA_SCRIPT_DIR cleanly
+exec(adapter_path, -1);
+assert_true(no_crash_clr, "Cleared globals + unrelated CWD does not crash mda_adapter_dir()");
+assert_true(isdir(root_after_clr), "mda_project_root() resolves valid directory even after clearglobal");
+
+// 12b. Missing explicit custom_path does NOT silently fall back to repo config
+missing_custom = TMPDIR + filesep() + "nonexistent_sv_cfg_12345.json";
+if isfile(missing_custom) then mdelete(missing_custom); end
+cfg_miss_custom = mda_load_config(missing_custom);
+assert_equal_val(cfg_miss_custom.api_key, "", "Missing custom_path returns empty api_key (no silent repo fallback)");
+assert_true(strindex(cfg_miss_custom.config_error, "not found") <> [], "Missing custom_path sets clear not-found config_error");
+
+// 12c. Known placeholders & control-char keys rejected cleanly
+ph_cfg = TMPDIR + filesep() + "sv_ph_cfg.json";
+mputl("{""provider"":""twelvedata"",""api_key"":""YOUR_ACTUAL_TWELVE_DATA_API_KEY""}", ph_cfg);
+cfg_ph1 = mda_load_config(ph_cfg);
+assert_true(cfg_ph1.api_key == "" & cfg_ph1.key_state == "placeholder", "Rejects YOUR_ACTUAL_TWELVE_DATA_API_KEY placeholder");
+mputl("{""provider"":""twelvedata"",""api_key"":""YOUR_KEY_HERE""}", ph_cfg);
+cfg_ph2 = mda_load_config(ph_cfg);
+assert_true(cfg_ph2.api_key == "" & cfg_ph2.key_state == "placeholder", "Rejects YOUR_KEY_HERE placeholder");
+if isfile(ph_cfg) then mdelete(ph_cfg); end
+
+// Tab/CRLF trimmed on valid env key; delimiter/control-char key rejected safely without leaking key
+setenv("TWELVE_DATA_API_KEY", ascii(9) + "td_env_clean_789" + ascii(13) + ascii(10));
+cfg_env_trim = mda_load_config();
+assert_equal_val(cfg_env_trim.api_key, "td_env_clean_789", "TWELVE_DATA_API_KEY trims tabs and CR/LF");
+setenv("TWELVE_DATA_API_KEY", "bad&secret=leak123");
+cfg_env_bad = mda_load_config(missing_custom);
+assert_true(cfg_env_bad.api_key == "" & strindex(cfg_env_bad.config_error, "not allowed") <> [] & ..
+            strindex(cfg_env_bad.config_error, "leak123") == [], ..
+            "Invalid delimiter in TWELVE_DATA_API_KEY produces diagnostic without leaking secret");
+setenv("TWELVE_DATA_API_KEY", "");
+
+// 12d. Unsupported provider and non-object JSON rejected accurately
+unsup_cfg = TMPDIR + filesep() + "sv_unsup_cfg.json";
+mputl("{""provider"":""alphavantage"",""api_key"":""td_dummy_key_123""}", unsup_cfg);
+cfg_unsup = mda_load_config(unsup_cfg);
+assert_true(strindex(cfg_unsup.config_error, "Unsupported") <> [], "Unsupported provider records explicit config_error");
+arr_cfg = TMPDIR + filesep() + "sv_arr_cfg.json";
+mputl("[1, 2, 3]", arr_cfg);
+cfg_arr = mda_load_config(arr_cfg);
+assert_true(cfg_arr.api_key == "" & strindex(cfg_arr.config_error, "JSON object") <> [], "Non-object JSON records explicit config_error");
+if isfile(unsup_cfg) then mdelete(unsup_cfg); end
+if isfile(arr_cfg) then mdelete(arr_cfg); end
+
+// 12e. Precedence: TWELVE_DATA_API_KEY env > config/market_data_config.json > .env (isolated temp tree)
+iso_dir = TMPDIR + filesep() + "sv_prec_iso";
+mkdir(iso_dir);
+mkdir(iso_dir + filesep() + "config");
+mputl("TWELVE_DATA_API_KEY=dotenv_only_key_111", iso_dir + filesep() + ".env");
+mputl("{""provider"":""twelvedata"",""api_key"":""""}", iso_dir + filesep() + "config" + filesep() + "market_data_config.json");
+clearglobal MDA_SCRIPT_DIR APP_DIR;
+try
+    chdir(iso_dir);
+    // Stub mda_adapter_dir momentarily to point to iso_dir so cand1..3 stay inside iso_dir
+    funcprot(0);
+    function p_iso = mda_adapter_dir(); p_iso = pwd() + filesep(); endfunction
+    cfg_p1 = mda_load_config();
+    mputl("{""provider"":""twelvedata"",""api_key"":""json_file_key_222""}", iso_dir + filesep() + "config" + filesep() + "market_data_config.json");
+    cfg_p2 = mda_load_config();
+    setenv("TWELVE_DATA_API_KEY", "process_env_key_333");
+    cfg_p3 = mda_load_config();
+    setenv("TWELVE_DATA_API_KEY", "");
+    clear mda_adapter_dir;
+    chdir(orig_pwd_12);
+    exec(adapter_path, -1);
+    assert_equal_val(cfg_p1.api_key, "dotenv_only_key_111", "Precedence: .env supplies key when env and JSON are unset");
+    assert_equal_val(cfg_p2.api_key, "json_file_key_222", "Precedence: JSON config overrides .env key");
+    assert_equal_val(cfg_p3.api_key, "process_env_key_333", "Precedence: TWELVE_DATA_API_KEY env overrides JSON and .env");
+catch
+    setenv("TWELVE_DATA_API_KEY", "");
+    clear mda_adapter_dir;
+    chdir(orig_pwd_12);
+    exec(adapter_path, -1);
+    assert_true(%f, "Isolated precedence check threw unexpected error");
+end
+mdelete(iso_dir + filesep() + "config" + filesep() + "market_data_config.json");
+mdelete(iso_dir + filesep() + ".env");
+rmdir(iso_dir + filesep() + "config");
+rmdir(iso_dir);
+
+// 12f. Case-insensitive apikey + Authorization redaction in mda_sanitize_error
+raw_leak_ci = "GET fail https://api.twelvedata.com/time_series?symbol=INFY&APIKEY=TD_Secret_999&exchange=NSE Authorization: apikey TD_Secret_999";
+clean_ci = mda_sanitize_error(raw_leak_ci, "TD_Secret_999");
+assert_true(strindex(clean_ci, "TD_Secret_999") == [] & strindex(clean_ci, "apikey=***MASKED***") <> [] & ..
+            strindex(clean_ci, "Authorization: ***MASKED***") <> [], ..
+            "mda_sanitize_error masks uppercase APIKEY, Authorization header, and raw key");
+
+if orig_env_12 <> "" then setenv("TWELVE_DATA_API_KEY", orig_env_12); end
+
 
 // ---------------------------------------------------------------------------
 // Final Summary
@@ -439,9 +582,9 @@ mprintf("  Failed:           %d\n", n_failed);
 mprintf("======================================================================\n");
 
 if n_failed > 0 then
-    error("Market data adapter test suite encountered " + string(n_failed) + " failure(s).");
+    mprintf("FAIL: Market data adapter test suite encountered %d failure(s).\n", n_failed);
+    exit(1);
 else
     mprintf("ALL MARKET DATA ADAPTER TESTS PASSED SUCCESSFULLY.\n");
+    exit(0);
 end
-
-exit(0);

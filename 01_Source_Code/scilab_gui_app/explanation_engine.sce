@@ -139,10 +139,17 @@ function cfg = ee_load_config(custom_path)
             lines = mgetl(config_path);
             raw = strcat(lines, "");
             parsed = fromJSON(raw);
-            if isfield(parsed, "provider") then cfg.provider = parsed.provider; end
-            if isfield(parsed, "api_key") then
-                if parsed.api_key <> "YOUR_GEMINI_API_KEY_HERE" then
-                    cfg.api_key = parsed.api_key;
+            if isfield(parsed, "provider") & typeof(parsed.provider) == "string" then cfg.provider = parsed.provider; end
+            if isfield(parsed, "api_key") & typeof(parsed.api_key) == "string" & size(parsed.api_key, "*") == 1 then
+                raw_k = stripblanks(parsed.api_key);
+                if length(raw_k) >= 2 then
+                    if (part(raw_k, 1) == """" & part(raw_k, length(raw_k)) == """") | ..
+                       (part(raw_k, 1) == "''" & part(raw_k, length(raw_k)) == "''") then
+                        raw_k = stripblanks(part(raw_k, 2:length(raw_k)-1));
+                    end
+                end
+                if raw_k <> "" & raw_k <> "YOUR_GEMINI_API_KEY_HERE" then
+                    cfg.api_key = raw_k;
                 end
             end
             if isfield(parsed, "model") then cfg.model = parsed.model; end
@@ -158,18 +165,24 @@ function cfg = ee_load_config(custom_path)
     end
 
     // Environment variables override file config for security
-    env_key = getenv("STOCKVISION_AI_KEY", "");
+    env_key = stripblanks(getenv("STOCKVISION_AI_KEY", ""));
     if env_key == "" then
-        env_key = getenv("GEMINI_API_KEY", "");
+        env_key = stripblanks(getenv("GEMINI_API_KEY", ""));
     end
-    if env_key <> "" then
+    if length(env_key) >= 2 then
+        if (part(env_key, 1) == """" & part(env_key, length(env_key)) == """") | ..
+           (part(env_key, 1) == "''" & part(env_key, length(env_key)) == "''") then
+            env_key = stripblanks(part(env_key, 2:length(env_key)-1));
+        end
+    end
+    if env_key <> "" & env_key <> "YOUR_GEMINI_API_KEY_HERE" then
         cfg.api_key = env_key;
     end
 endfunction
 
 
 function clean_msg = ee_sanitize_error(err_raw, api_key)
-    // Sanitizes error messages by masking API keys and secret tokens
+    // Sanitizes error messages by masking API keys, header tokens, and secrets
     // before displaying in GUI controls, logs, or exported reports.
     if typeof(err_raw) <> "string" then
         clean_msg = string(err_raw);
@@ -178,17 +191,20 @@ function clean_msg = ee_sanitize_error(err_raw, api_key)
     end
     clean_msg = stripblanks(clean_msg);
 
-    // Mask query params
+    // Mask query params and HTTP auth/API-key headers (case-insensitive)
     try
-        clean_msg = strsubst(clean_msg, "/key=[^& \t\r\n]+/", "key=***MASKED***", "r");
-        clean_msg = strsubst(clean_msg, "/api_key=[^& \t\r\n]+/", "api_key=***MASKED***", "r");
-        clean_msg = strsubst(clean_msg, "/Bearer [^& \t\r\n]+/", "Bearer ***MASKED***", "r");
+        clean_msg = strsubst(clean_msg, "/[kK][eE][yY]=[^& \t\r\n""'']+/", "key=***MASKED***", "r");
+        clean_msg = strsubst(clean_msg, "/[aA][pP][iI]_?[kK][eE][yY]=[^& \t\r\n""'']+/", "api_key=***MASKED***", "r");
+        clean_msg = strsubst(clean_msg, "/[xX]-[gG][oO][oO][gG]-[aA][pP][iI]-[kK][eE][yY]\s*[:=]\s*[^\r\n,;""''\}\]]+/", "x-goog-api-key: ***MASKED***", "r");
+        clean_msg = strsubst(clean_msg, "/[xX]-[aA][pP][iI]-[kK][eE][yY]\s*[:=]\s*[^\r\n,;""''\}\]]+/", "x-api-key: ***MASKED***", "r");
+        clean_msg = strsubst(clean_msg, "/[aA][uU][tT][hH][oO][rR][iI][zZ][aA][tT][iI][oO][n]\s*[:=]\s*[^\r\n,;""''\}\]]+/", "Authorization: ***MASKED***", "r");
+        clean_msg = strsubst(clean_msg, "/[bB][eE][aA][rR][eE][rR]\s+[^& \t\r\n""'']+/", "Bearer ***MASKED***", "r");
     catch
         // In case regex throws
     end
 
     // Strip raw key string if provided and nontrivial
-    if argn(2) >= 2 & typeof(api_key) == "string" then
+    if argn(2) >= 2 & typeof(api_key) == "string" & size(api_key, "*") == 1 then
         key_trimmed = stripblanks(api_key);
         if length(key_trimmed) >= 4 & key_trimmed <> "demo" then
             clean_msg = strsubst(clean_msg, key_trimmed, "***MASKED_API_KEY***");
@@ -243,7 +259,7 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         snap.date_first = data.dates(1);
         snap.date_last = data.dates($);
         snap.last_close = data.close($);
-        if snap.last_close >= 2.0 then
+        if size(data.close, "*") >= 2 & data.close($-1) > 0 then
             snap.last_return_1d = (data.close($) - data.close($-1)) / data.close($-1) * 100.0;
         else
             snap.last_return_1d = 0.0;
@@ -322,7 +338,13 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         snap.test_r2 = m.r2;
         snap.dir_acc = m.dir_acc;
         if isfield(m, "theil_u") then snap.theil_u = m.theil_u; else snap.theil_u = %nan; end
-        if isfield(m, "theil_u2_vs_naive") then snap.theil_u2_vs_naive = m.theil_u2_vs_naive; else snap.theil_u2_vs_naive = %nan; end
+        if isfield(m, "theil_u2") then
+            snap.theil_u2_vs_naive = m.theil_u2;
+        elseif isfield(m, "theil_u2_vs_naive") then
+            snap.theil_u2_vs_naive = m.theil_u2_vs_naive;
+        else
+            snap.theil_u2_vs_naive = %nan;
+        end
         if isfield(analysis_res, "split_cal") then
             snap.train_rows = analysis_res.split_cal;
         elseif isfield(analysis_res, "n_train") then
@@ -383,7 +405,11 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
             mae_vec(i) = m_item.mae;
             r2_vec(i) = m_item.r2;
             dir_vec(i) = m_item.dir_acc;
-            if isfield(m_item, "theil_u2_vs_naive") then u2_vec(i) = m_item.theil_u2_vs_naive; end
+            if isfield(m_item, "theil_u2") then
+                u2_vec(i) = m_item.theil_u2;
+            elseif isfield(m_item, "theil_u2_vs_naive") then
+                u2_vec(i) = m_item.theil_u2_vs_naive;
+            end
             if isfield(cmp_res, "M") & size(cmp_res.M, 2) >= 6 then
                 wf_rmse_vec(i) = cmp_res.M(i, 6);
             end
@@ -493,7 +519,13 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
             snap.wf_k = 0;
         end
         snap.wf_mean_rmse = wf_res.mean_rmse;
-        if isfield(wf_res, "std_rmse") then snap.wf_std_rmse = wf_res.std_rmse; else snap.wf_std_rmse = zeros(wf_res.mean_rmse); end
+        if isfield(wf_res, "rmse_std") then
+            snap.wf_std_rmse = wf_res.rmse_std;
+        elseif isfield(wf_res, "std_rmse") then
+            snap.wf_std_rmse = wf_res.std_rmse;
+        else
+            snap.wf_std_rmse = zeros(wf_res.mean_rmse);
+        end
     else
         snap.wf_k = 0; snap.wf_mean_rmse = []; snap.wf_std_rmse = [];
     end
@@ -625,14 +657,18 @@ function lines = ee_generate_offline_explanation(snap)
             "  Forecast Range:   [" + ee_fmt_num(snap.min_forecast, 2) + " - " + ee_fmt_num(snap.max_forecast, 2) + "] " + snap.currency; ..
             "  Model Standard Dev: " + ee_fmt_num(snap.std_forecast, 3) + " " + snap.currency; ..
             ""; ..
-            "  Model Breakdown (Sorted by Test RMSE):"; ..
+            "  Model Breakdown (Ordered by Mean Benchmark Rank):"; ..
             "  " + part("Model", 1:16) + part("Forecast", 1:12) + part("Change", 1:10) + part("Signal", 1:8) + part("Test RMSE", 1:12) + part("Theil U2", 1:10)];
 
         for a = 1:size(snap.model_order, "*")
             idx = snap.model_order(a);
             lbl = snap.model_labels(idx);
             fc = ee_fmt_num(snap.cmp_forecasts(idx), 2);
-            chg = ee_fmt_pct((snap.cmp_forecasts(idx) - snap.last_close) / snap.last_close * 100.0, 2);
+            if snap.last_close > 0 then
+                chg = ee_fmt_pct((snap.cmp_forecasts(idx) - snap.last_close) / snap.last_close * 100.0, 2);
+            else
+                chg = "n/a";
+            end
             sig = snap.cmp_signals(idx);
             rm = ee_fmt_num(snap.cmp_rmses(idx), 3);
             u2 = ee_fmt_num(snap.cmp_u2s(idx), 3);
@@ -706,10 +742,15 @@ function lines = ee_generate_offline_explanation(snap)
     lines = [lines; ..
         "--- 4. UNCERTAINTY & RISK ASSESSMENT ---"];
     if snap.has_valid_ci then
+        lo_pct = "n/a"; hi_pct = "n/a";
+        if snap.last_close > 0 then
+            lo_pct = ee_fmt_pct((snap.active_ci_lo - snap.last_close) / snap.last_close * 100.0, 2);
+            hi_pct = ee_fmt_pct((snap.active_ci_hi - snap.last_close) / snap.last_close * 100.0, 2);
+        end
         lines = [lines; ..
             "  Interval Coverage:  95% nominal confidence level."; ..
-            "  Lower Bound:        " + ee_fmt_num(snap.active_ci_lo, 2) + " " + snap.currency + " (" + ee_fmt_pct((snap.active_ci_lo - snap.last_close) / snap.last_close * 100.0, 2) + ")"; ..
-            "  Upper Bound:        " + ee_fmt_num(snap.active_ci_hi, 2) + " " + snap.currency + " (" + ee_fmt_pct((snap.active_ci_hi - snap.last_close) / snap.last_close * 100.0, 2) + ")"; ..
+            "  Lower Bound:        " + ee_fmt_num(snap.active_ci_lo, 2) + " " + snap.currency + " (" + lo_pct + ")"; ..
+            "  Upper Bound:        " + ee_fmt_num(snap.active_ci_hi, 2) + " " + snap.currency + " (" + hi_pct + ")"; ..
             "  Total Uncertainty:  " + ee_fmt_num(snap.active_ci_width, 2) + " " + snap.currency + " (" + ee_fmt_num(snap.active_ci_width_pct, 1) + "% of current price)"; ..
             ""; ..
             "  Calibration Context:The interval represents parameter estimation uncertainty combined"; ..
@@ -844,9 +885,21 @@ endfunction
 // 6. Mode B: Optional AI-Generated Explanation (Google Gemini API)
 // ---------------------------------------------------------------------------
 
+function [resp_val, http_code] = ee_http_post_json(endpoint_url, headers_vec, json_payload, timeout_sec)
+    // Executes in-process HTTPS/HTTP POST via Scilab's native libcurl gateway.
+    // Never invokes external shell binaries, never places credentials in URLs or process argv,
+    // and never writes request payloads or responses to temporary files.
+    if exists("http_post") == 0 then
+        error("Native Scilab http_post transport is unavailable in this runtime.");
+    end
+    [resp_val, http_code] = http_post(endpoint_url, json_payload, headers=headers_vec, timeout=timeout_sec, follow=%f, verbose=%f);
+endfunction
+
+
 function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
     // Generates an explanation using Google Gemini API when configured,
-    // with strict JSON payload construction, key sanitization, and graceful
+    // with strict JSON payload construction, header-based authentication (x-goog-api-key),
+    // zero process-argument / URL-query / TMPDIR credential exposure, and graceful
     // automatic fallback to Mode A if offline, keyless, rate-limited, or network fails.
 
     lines = [];
@@ -860,7 +913,7 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
                 m_lines = mgetl(cfg.mock_response_file);
                 m_raw = strcat(m_lines, "");
                 m_json = fromJSON(m_raw);
-                text_out = m_json.candidates(1).content.parts(1).text;
+                text_out = strsubst(m_json.candidates(1).content.parts(1).text, ascii(13), "");
                 // Parse lines
                 text_lines = strsplit(text_out, ascii(10));
                 lines = [ ..
@@ -882,95 +935,152 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
         end
     end
 
-    // 2. Validate API key and configuration
-    if cfg.api_key == "" | cfg.provider == "offline" then
+    // 2. Validate API key and transport configuration
+    api_key_str = "";
+    if isfield(cfg, "api_key") & typeof(cfg.api_key) == "string" & size(cfg.api_key, "*") == 1 then
+        api_key_str = stripblanks(cfg.api_key);
+    end
+    if api_key_str == "" | api_key_str == "YOUR_GEMINI_API_KEY_HERE" | cfg.provider == "offline" then
         lines = ee_generate_offline_explanation(snap);
         status_msg = "OFFLINE_MODE (No AI API key configured)";
         used_mode = "OFFLINE_DETERMINISTIC";
         return;
     end
 
-    // 3. Construct prompt
-    prompt_text = ee_build_grounding_prompt(snap);
-
-    // Build Gemini REST payload struct
-    // Schema: { "contents": [{ "parts": [{"text": "..."}] }], "generationConfig": {...} }
-    req_struct = struct();
-    part_struct = struct("text", prompt_text);
-    content_struct = struct("parts", list(part_struct));
-    req_struct.contents = list(content_struct);
-    req_struct.generationConfig = struct("temperature", cfg.temperature, "maxOutputTokens", cfg.max_output_tokens);
-
-    json_payload = toJSON(req_struct);
-
-    // Write payload to temporary file
-    payload_file = TMPDIR + filesep() + "sv_ai_req.json";
-    resp_file = TMPDIR + filesep() + "sv_ai_resp.txt";
-    mputl(json_payload, payload_file);
-
-    endpoint_url = cfg.base_url + "/" + cfg.model + ":generateContent?key=" + cfg.api_key;
-
-    // Execute via curl.exe with timeout and status code output
-    cmd = "curl.exe -s --max-time " + string(cfg.timeout_seconds) + ..
-          " -X POST -H ""Content-Type: application/json""" + ..
-          " --data-binary ""@" + payload_file + """" + ..
-          " -w ""\n%{http_code}"" " + ..
-          " """ + endpoint_url + """ > """ + resp_file + """";
-
-    stat = host(cmd);
-
-    // Evaluate response
     ai_success = %f;
     fail_reason = "";
     resp_text = "";
 
-    if stat == 0 & isfile(resp_file) then
+    // Reject header-injection / malformed configuration before issuing any transport call
+    key_codes = ascii(api_key_str);
+    valid_cfg = %t;
+    if or(key_codes < 32) | or(key_codes == 127) then
+        fail_reason = "Invalid AI API key format (control characters rejected)";
+        valid_cfg = %f;
+    end
+
+    base_u = "";
+    model_u = "";
+    if valid_cfg then
+        if typeof(cfg.base_url) <> "string" | size(cfg.base_url, "*") <> 1 | typeof(cfg.model) <> "string" | size(cfg.model, "*") <> 1 then
+            fail_reason = "Invalid AI provider URL or model configuration";
+            valid_cfg = %f;
+        else
+            base_u = stripblanks(cfg.base_url);
+            model_u = stripblanks(cfg.model);
+            while length(base_u) > 0 & part(base_u, length(base_u)) == "/"
+                base_u = part(base_u, 1:length(base_u)-1);
+            end
+            bu_l = convstr(base_u, "l");
+            if base_u == "" | model_u == "" | (part(bu_l, 1:8) <> "https://" & part(bu_l, 1:7) <> "http://") then
+                fail_reason = "Invalid AI provider base URL or model name";
+                valid_cfg = %f;
+            else
+                u_codes = [ascii(base_u), ascii(model_u)];
+                if or(u_codes <= 32) | or(u_codes == 127) | strindex(base_u + model_u, "?") <> [] | strindex(base_u + model_u, "#") <> [] | strindex(model_u, "..") <> [] then
+                    fail_reason = "Invalid characters in AI endpoint configuration";
+                    valid_cfg = %f;
+                end
+            end
+        end
+    end
+
+    timeout_sec = 15;
+    if isfield(cfg, "timeout_seconds") & typeof(cfg.timeout_seconds) == "constant" & size(cfg.timeout_seconds, "*") == 1 then
+        if ~isnan(cfg.timeout_seconds) & ~isinf(cfg.timeout_seconds) & cfg.timeout_seconds > 0 then
+            timeout_sec = min(120, max(1, cfg.timeout_seconds));
+        end
+    end
+
+    if valid_cfg then
+        // 3. Construct prompt & Gemini JSON payload strictly in memory (zero TMPDIR files)
+        prompt_text = ee_build_grounding_prompt(snap);
+        req_struct = struct();
+        part_struct = struct("text", prompt_text);
+        content_struct = struct("parts", list(part_struct));
+        req_struct.contents = list(content_struct);
+        req_struct.generationConfig = struct("temperature", cfg.temperature, "maxOutputTokens", cfg.max_output_tokens);
+        json_payload = toJSON(req_struct);
+
+        // Endpoint URL contains ZERO query parameters or credentials
+        endpoint_url = base_u + "/" + model_u + ":generateContent";
+        headers_vec = ["Content-Type: application/json", "x-goog-api-key: " + api_key_str];
+
+        resp_val = [];
+        http_code_num = -1;
+        net_ok = %f;
         try
-            raw_lines = mgetl(resp_file);
-            if size(raw_lines, "*") >= 2 then
-                http_code = stripblanks(raw_lines($));
-                body_lines = raw_lines(1:$-1);
-                body_raw = strcat(body_lines, "");
+            [resp_val, http_code_num] = ee_http_post_json(endpoint_url, headers_vec, json_payload, timeout_sec);
+            net_ok = %t;
+        catch
+            raw_net_err = lasterror();
+            net_err = ee_sanitize_error(raw_net_err, api_key_str);
+            if strindex(convstr(net_err, "l"), "timed out") <> [] | strindex(convstr(net_err, "l"), "timeout") <> [] then
+                fail_reason = "Network timeout exceeded (" + string(timeout_sec) + "s): " + net_err;
+            else
+                fail_reason = "Network request failed (" + net_err + ")";
+            end
+        end
+
+        if net_ok then
+            try
+                http_code = "";
+                if typeof(http_code_num) == "constant" & size(http_code_num, "*") == 1 & ~isnan(http_code_num) then
+                    http_code = string(round(http_code_num));
+                elseif typeof(http_code_num) == "string" & size(http_code_num, "*") == 1 then
+                    http_code = stripblanks(http_code_num);
+                end
+
                 if http_code == "200" then
-                    parsed_res = fromJSON(body_raw);
-                    if isfield(parsed_res, "candidates") & size(parsed_res.candidates) > 0 then
+                    parsed_res = [];
+                    if typeof(resp_val) == "st" then
+                        parsed_res = resp_val;
+                    elseif typeof(resp_val) == "string" then
+                        body_raw = strcat(resp_val, "");
+                        parsed_res = fromJSON(body_raw);
+                    end
+                    if typeof(parsed_res) == "st" & isfield(parsed_res, "candidates") & size(parsed_res.candidates) > 0 then
                         cand0 = parsed_res.candidates(1);
                         if isfield(cand0, "content") & isfield(cand0.content, "parts") then
                             resp_text = cand0.content.parts(1).text;
                             if length(stripblanks(resp_text)) > 50 then
                                 ai_success = %t;
+                            else
+                                fail_reason = "Empty or incomplete response payload";
                             end
+                        else
+                            fail_reason = "Malformed response payload structure";
                         end
+                    else
+                        fail_reason = "Empty or incomplete response payload";
                     end
                 elseif http_code == "400" then
                     fail_reason = "HTTP 400 Bad Request (Malformed parameters or schema)";
                 elseif http_code == "401" | http_code == "403" then
-                    fail_reason = "HTTP 403 Forbidden (Invalid or unauthorized API key)";
+                    fail_reason = "HTTP " + http_code + " Forbidden (Invalid or unauthorized API key)";
                 elseif http_code == "429" then
                     fail_reason = "HTTP 429 Rate Limit Exceeded (Google Gemini free tier quota reached)";
                 elseif http_code == "500" | http_code == "503" then
                     fail_reason = "HTTP " + http_code + " Provider Service Unavailable";
-                else
+                elseif http_code <> "" then
                     fail_reason = "HTTP " + http_code + " Unexpected Provider Response";
+                else
+                    fail_reason = "Network connection failed or timeout exceeded (" + string(timeout_sec) + "s)";
                 end
-            else
-                fail_reason = "Empty or incomplete response payload";
+            catch
+                parse_err = ee_sanitize_error(lasterror(), api_key_str);
+                fail_reason = "JSON parsing failure: " + parse_err;
             end
-        catch
-            parse_err = ee_sanitize_error(lasterror(), cfg.api_key);
-            fail_reason = "JSON parsing failure: " + parse_err;
         end
-    else
-        fail_reason = "Network connection failed or timeout exceeded (" + string(cfg.timeout_seconds) + "s)";
     end
 
     // 4. On Success: Format and Return
     if ai_success then
-        text_lines = strsplit(resp_text, ascii(10));
+        text_lines = strsplit(strsubst(resp_text, ascii(13), ""), ascii(10));
         lines = [ ..
             "================================================================================"; ..
             "  STOCKVISION FORECAST INTELLIGENCE & EXPLANATION BRIEFING"; ..
-            "  Mode: Evidence-Grounded AI Assistant (Google Gemini: " + cfg.model + ")"; ..
+            "  Mode: Evidence-Grounded AI Assistant (Google Gemini: " + model_u + ")"; ..
             "  Notice: Natural language briefing strictly grounded in Scilab quantitative output."; ..
             "          Does not constitute financial or investment advice."; ..
             "================================================================================"; ..
@@ -978,13 +1088,13 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
             text_lines; ..
             ""; ..
             "================================================================================"];
-        status_msg = "SUCCESS_AI (" + cfg.model + ")";
+        status_msg = "SUCCESS_AI (" + model_u + ")";
         used_mode = "AI_GEMINI_LIVE";
         return;
     end
 
     // 5. On Failure: Graceful Fallback to Mode A
-    clean_fail = ee_sanitize_error(fail_reason, cfg.api_key);
+    clean_fail = ee_sanitize_error(fail_reason, api_key_str);
     lines = ee_generate_offline_explanation(snap);
     // Prepend diagnostic banner explaining fallback
     banner = [ ..

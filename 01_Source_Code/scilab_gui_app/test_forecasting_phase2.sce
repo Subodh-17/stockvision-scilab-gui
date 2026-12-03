@@ -439,9 +439,9 @@ mprintf("  Failed:           %d\n", n_p2_fail);
 mprintf("======================================================================\n");
 
 if n_p2_fail > 0 then
-    error("Phase 2 test suite encountered " + string(n_p2_fail) + " failure(s).");
+    mprintf("FAIL: Phase 2 test suite encountered %d failure(s).\n", n_p2_fail);
+    exit(1);
 else
     mprintf("ALL PHASE 2 FORECASTING & VALIDATION TESTS PASSED SUCCESSFULLY.\n");
+    exit(0);
 end
-
-exit(0);

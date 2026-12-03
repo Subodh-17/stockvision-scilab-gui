@@ -385,6 +385,164 @@ assert_true(size(app_state.ai_explanation, "*") == 0, "Dataset change clears pre
 // Single window invariant
 assert_equal(size(winsid(), "*"), 1, "Exactly ONE graphics figure remains open after explanation");
 
+// ============================================================================
+// Group 13: Audit Sprint Snapshot & Config Regression Checks
+// ============================================================================
+mprintf("\n--- Group 13: Audit Sprint Snapshot & Config Regression Checks ---\n");
+d_penny = app_state.data;
+d_penny.close = d_penny.close * 0.005;
+d_penny.open = d_penny.open * 0.005; d_penny.high = d_penny.high * 0.005; d_penny.low = d_penny.low * 0.005;
+d_penny.close($-1) = 1.00; d_penny.close($) = 1.15;
+cmp_pen = compare_models(d_penny, 0.8, 10, 0.3, 0.1, 3, %t);
+r_pen = cmp_pen.results(2);
+snap_pen = ee_build_snapshot(d_penny, r_pen, cmp_pen.results(1), cmp_pen, cmp_pen.wf, [], struct("buy", 0.5, "sell", -0.5));
+assert_true(abs(snap_pen.last_return_1d - 15.0) < 1e-6, "Penny stock (< $2.00) computes exact 1-day return");
+assert_true(~isnan(snap_pen.theil_u2_vs_naive) & abs(snap_pen.theil_u2_vs_naive - r_pen.metrics.theil_u2) < 1e-12, "Snapshot populates active model Theil U2 from model_engine metrics");
+assert_true(norm(snap_pen.wf_std_rmse - cmp_pen.wf.rmse_std) < 1e-12 & sum(snap_pen.wf_std_rmse) > 0, "Snapshot populates non-zero walk-forward rmse_std");
+
+// 1-row dataset guard in snapshot builder
+d_one = struct("dates", ["2025-01-02"], "open", [100], "high", [101], "low", [99], "close", [100], "volume", [1000], "n", 1);
+snap_one = ee_build_snapshot(d_one, [], [], [], [], [], struct());
+assert_equal(snap_one.last_return_1d, 0.0, "Single-row dataset safely sets last_return_1d=0 without index crash");
+
+
+// ============================================================================
+// Group 14: F-2 Gemini Credential Transport & Security Adversarial Checks
+// ============================================================================
+mprintf("\n--- Group 14: F-2 Gemini Credential Transport & Security ---\n");
+
+// 14a. Error sanitization covers headers, URL params, Bearer tokens, and raw keys
+dummy_adv_key = "AIzaSy_ADVERSARIAL_DUMMY_987654";
+raw_hdr_err = "POST https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent " + ..
+              "headers x-goog-api-key: " + dummy_adv_key + " / Authorization: Bearer " + dummy_adv_key + " failed";
+clean_hdr_err = ee_sanitize_error(raw_hdr_err, dummy_adv_key);
+assert_true(strindex(clean_hdr_err, dummy_adv_key) == [] & strindex(clean_hdr_err, "987654") == [], ..
+            "ee_sanitize_error masks x-goog-api-key header, Bearer token, and literal key");
+
+// Clean any legacy TMPDIR files before testing
+f_req_old = TMPDIR + filesep() + "sv_ai_req.json";
+f_rsp_old = TMPDIR + filesep() + "sv_ai_resp.txt";
+if isfile(f_req_old) then mdelete(f_req_old); end
+if isfile(f_rsp_old) then mdelete(f_rsp_old); end
+
+global APP_DIR spy_host_calls spy_post_calls spy_url spy_hdrs spy_body spy_mode;
+spy_host_calls = 0; spy_post_calls = 0; spy_url = ""; spy_hdrs = []; spy_body = ""; spy_mode = "200_st";
+funcprot(0);
+function st_h = host(cmd_s)
+    global spy_host_calls
+    spy_host_calls = spy_host_calls + 1;
+    st_h = 99;
+endfunction
+function [rv, hc] = ee_http_post_json(u, h, b, tmo)
+    global spy_post_calls spy_url spy_hdrs spy_body spy_mode dummy_adv_key
+    spy_post_calls = spy_post_calls + 1;
+    spy_url = u; spy_hdrs = h; spy_body = b;
+    if spy_mode == "200_st" then
+        rv = struct("candidates", list(struct("content", struct("parts", list(struct("text", ..
+             "F2 SECURE TRANSPORT SUMMARY" + ascii(10) + "Deterministic header-auth verification response over fifty characters long."))))));
+        hc = 200;
+    elseif spy_mode == "200_str" then
+        rv = "{""candidates"":[{""content"":{""parts"":[{""text"":""STRING PAYLOAD RESPONSE" + "\n" + "Verified JSON string body over fifty characters long for decoding.""}]}}]}";
+        hc = 200;
+    elseif spy_mode == "429" then
+        rv = struct("error", struct("message", "Rate limit"));
+        hc = 429;
+    elseif spy_mode == "403_echo" then
+        rv = "Forbidden x-goog-api-key: " + dummy_adv_key;
+        hc = 403;
+    elseif spy_mode == "throw_secret" then
+        error("CURL failed calling " + u + "?key=" + dummy_adv_key + " x-goog-api-key: " + dummy_adv_key);
+    end
+endfunction
+
+cfg_adv = ee_default_config();
+cfg_adv.api_key = dummy_adv_key;
+r_pen2 = run_model(app_state.data, "LR", round(app_state.data.n * 0.8), 10, 0.3, 0.1);
+nv_pen2 = run_model(app_state.data, "NAIVE", round(app_state.data.n * 0.8), 10, 0.3, 0.1);
+snap_adv = ee_build_snapshot(app_state.data, r_pen2, nv_pen2, [], [], [], struct("buy", 0.5, "sell", -0.5));
+
+// 14b. Successful Gemini call (struct decoded): zero host(), zero URL key, header auth present, zero temp files
+spy_mode = "200_st"; spy_host_calls = 0; spy_post_calls = 0; spy_url = ""; spy_hdrs = [];
+[l_ok, s_ok, m_ok] = ee_generate_ai_explanation(snap_adv, cfg_adv);
+assert_true(m_ok == "AI_GEMINI_LIVE" & spy_post_calls == 1, "Mocked transport executed and returned AI_GEMINI_LIVE");
+assert_equal(spy_host_calls, 0, "Zero child shell processes (host/curl.exe) invoked");
+assert_true(spy_post_calls == 1 & strindex(spy_url, dummy_adv_key) == [] & strindex(spy_url, "key=") == [], ..
+            "Endpoint URL contains zero API keys or ?key= query parameters");
+assert_true(spy_post_calls == 1 & or(spy_hdrs == ("x-goog-api-key: " + dummy_adv_key)) & or(spy_hdrs == "Content-Type: application/json"), ..
+            "API key transmitted exclusively via x-goog-api-key header");
+assert_true(spy_post_calls == 1 & ~isfile(f_req_old) & ~isfile(f_rsp_old), ..
+            "Zero temporary credential/payload files created in TMPDIR (success path)");
+
+// 14c. JSON string response form also decodes cleanly via mocked transport
+spy_mode = "200_str"; spy_post_calls = 0; spy_host_calls = 0;
+[l_str, s_str, m_str] = ee_generate_ai_explanation(snap_adv, cfg_adv);
+assert_true(m_str == "AI_GEMINI_LIVE" & spy_post_calls == 1 & spy_host_calls == 0, ..
+            "String JSON response payload decodes cleanly to AI_GEMINI_LIVE via native transport");
+
+// 14d. HTTP 429, HTTP 403 echoing secret, and thrown exception leaking secret -> safe fallback & zero key leaked
+spy_mode = "429"; spy_post_calls = 0; spy_host_calls = 0;
+[l_429, s_429, m_429] = ee_generate_ai_explanation(snap_adv, cfg_adv);
+assert_true(spy_post_calls == 1 & spy_host_calls == 0 & m_429 == "FALLBACK_TO_OFFLINE" & ..
+            strindex(s_429, "429") <> [] & strindex(s_429, dummy_adv_key) == [], ..
+            "HTTP 429 triggers Mode A fallback without exposing secret");
+
+spy_mode = "403_echo"; spy_post_calls = 0; spy_host_calls = 0;
+[l_403, s_403, m_403] = ee_generate_ai_explanation(snap_adv, cfg_adv);
+assert_true(spy_post_calls == 1 & spy_host_calls == 0 & m_403 == "FALLBACK_TO_OFFLINE" & ..
+            strindex(s_403 + strcat(l_403, " "), dummy_adv_key) == [], ..
+            "HTTP 403 echoing secret falls back without leaking key in status or lines");
+
+spy_mode = "throw_secret"; spy_post_calls = 0; spy_host_calls = 0;
+[l_thr, s_thr, m_thr] = ee_generate_ai_explanation(snap_adv, cfg_adv);
+assert_true(spy_post_calls == 1 & spy_host_calls == 0 & m_thr == "FALLBACK_TO_OFFLINE" & ..
+            strindex(s_thr + strcat(l_thr, " "), dummy_adv_key) == [] & strindex(s_thr, "987654") == [] & ..
+            ~isfile(f_req_old) & ~isfile(f_rsp_old), ..
+            "Transport exception containing key redacts all secrets and leaves zero TMPDIR files");
+
+// 14e. Control characters (CRLF header injection) & invalid base_url blocked BEFORE calling transport or host()
+spy_post_calls = 0; spy_host_calls = 0;
+cfg_crlf = cfg_adv; cfg_crlf.api_key = "BAD" + ascii(13) + ascii(10) + "X-Evil: 1";
+[l_inj, s_inj, m_inj] = ee_generate_ai_explanation(snap_adv, cfg_crlf);
+cfg_badurl = cfg_adv; cfg_badurl.base_url = "file:///etc/passwd";
+[l_url, s_url, m_url] = ee_generate_ai_explanation(snap_adv, cfg_badurl);
+assert_true(spy_post_calls == 0 & spy_host_calls == 0 & m_inj == "FALLBACK_TO_OFFLINE" & ..
+            m_url == "FALLBACK_TO_OFFLINE" & strindex(s_inj, "control characters") <> [] & ..
+            strindex(s_url, "base URL") <> [], ..
+            "CRLF header injection and non-HTTP scheme rejected cleanly before transport or shell");
+
+// Restore real ee_http_post_json, then stub native http_post directly to verify security flags
+clear ee_http_post_json;
+exec(APP_DIR + "explanation_engine.sce", -1);
+global hp_calls hp_argc hp_url hp_hdrs hp_timeout hp_follow hp_verbose;
+hp_calls = 0; hp_argc = 0; hp_url = ""; hp_hdrs = []; hp_timeout = -1; hp_follow = %t; hp_verbose = %t;
+funcprot(0);
+function st_h = host(cmd_s)
+    global spy_host_calls; spy_host_calls = spy_host_calls + 1; st_h = 99;
+endfunction
+function [rv_hp, hc_hp] = http_post(url_hp, data_hp, headers, timeout, follow, verbose)
+    global hp_calls hp_argc hp_url hp_hdrs hp_timeout hp_follow hp_verbose
+    hp_calls = hp_calls + 1;
+    hp_argc = argn(2);
+    hp_url = url_hp; hp_hdrs = headers; hp_timeout = timeout; hp_follow = follow; hp_verbose = verbose;
+    rv_hp = "{""candidates"":[{""content"":{""parts"":[{""text"":""DIRECT HTTP_POST FLAG CHECK passed with over fifty characters deterministic output.""}]}}]}";
+    hc_hp = 200;
+endfunction
+
+// 14f. Direct ee_http_post_json -> http_post security flags (follow=%f, verbose=%f, no cert override, header-only auth)
+spy_host_calls = 0;
+[l_hp, s_hp, m_hp] = ee_generate_ai_explanation(snap_adv, cfg_adv);
+assert_true(hp_calls == 1 & spy_host_calls == 0 & m_hp == "AI_GEMINI_LIVE", ..
+            "Unmocked ee_http_post_json delegates to native http_post with 0 host calls");
+assert_true(hp_calls == 1 & hp_argc == 6 & hp_follow == %f & hp_verbose == %f & hp_timeout == 15, ..
+            "Native http_post enforces follow=%f, verbose=%f, timeout=15, and default peer-verifying cert");
+assert_true(hp_calls == 1 & strindex(hp_url, dummy_adv_key) == [] & strindex(hp_url, "key=") == [] & ..
+            or(hp_hdrs == ("x-goog-api-key: " + dummy_adv_key)), ..
+            "Native http_post receives URL without ?key= and key strictly in x-goog-api-key header");
+
+// Restore original explanation_engine.sce and builtin host/http_post
+clear http_post host;
+exec(APP_DIR + "explanation_engine.sce", -1);
+
 
 // ============================================================================
 // Final Scorecard
@@ -400,6 +558,6 @@ if n_fail == 0 then
     mprintf("ALL PHASE 3 EXPLANATION ASSISTANT TESTS PASSED SUCCESSFULLY.\n");
     exit(0);
 else
-    error("Phase 3 verification failed with " + string(n_fail) + " failure(s).");
+    mprintf("FAIL: Phase 3 verification failed with %d failure(s).\n", n_fail);
     exit(1);
 end

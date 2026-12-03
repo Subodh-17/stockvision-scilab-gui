@@ -326,7 +326,7 @@ mprintf("  Failed: %d\n", n_p5_fail);
 mprintf("======================================================================\n");
 
 if n_p5_fail > 0 then
-    error("Phase 5 verification encountered " + string(n_p5_fail) + " failure(s).");
+    mprintf("FAIL: Phase 5 verification encountered %d failure(s).\n", n_p5_fail);
     exit(1);
 else
     mprintf("ALL STATISTICAL INTEGRITY ASSERTIONS PASSED SUCCESSFULLY.\n");

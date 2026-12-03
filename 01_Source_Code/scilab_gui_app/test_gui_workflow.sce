@@ -150,9 +150,190 @@ if orig_env_key <> "" then setenv("TWELVE_DATA_API_KEY", orig_env_key); end
 on_reset();
 ck(app_state.dataset_idx == 1 & has(app_state.data), "market data GUI: Reset restores synthetic baseline dataset");
 
+// Audit Sprint Regression Checks
+// 1. Live dataset dropdown selection clears stale synthetic data/analysis
+on_run_analysis();
+set(gui.dataset_popup, "value", 4); on_dataset_changed();
+ck(~has(app_state.data) & ~has(app_state.analysis), "live dropdown: clears stale synthetic data and analysis until Fetch Live");
+
+// 2. Compare (LR 4-model) -> switch to Ridge -> Walk Forward must not crash
+set(gui.dataset_popup, "value", 1); on_dataset_changed();
+set(gui.model_popup, "value", 1); on_model_changed();
+on_compare();
+set(gui.model_popup, "value", 4); on_model_changed();
+wf_ridge_ok = %t;
+try
+    on_walk_forward();
+catch
+    wf_ridge_ok = %f;
+end
+ck(wf_ridge_ok & has(app_state.cmp) & size(app_state.cmp.M, 1) == 5, "model switch -> Ridge Walk Forward: no crash, expands cleanly to 5 models");
+
+// 3. Invalid edit field causes build_rep() to fail with clear validation message (not Unknown field)
+set(gui.ed_buy, "string", "not_a_number");
+bad_rep_msg = "";
+try
+    build_rep();
+catch
+    bad_rep_msg = strcat(lasterror(), " ");
+end
+ck(strindex(bad_rep_msg, "plain number") <> [] & strindex(bad_rep_msg, "Unknown field") == [], "build_rep(): reports validation error on invalid edit field");
+set(gui.ed_buy, "string", "0.5");
+
+// 4. BUG-09 alignment in GUI: Tech Growth (300 rows) + AR lookback=60 succeeds in Run Analysis, Compare & Walk Forward
+set(gui.dataset_popup, "value", 1); on_dataset_changed();
+set(gui.model_popup, "value", 2); on_model_changed();
+set(gui.ed_lookback, "string", "60"); on_model_params_changed();
+on_run_analysis();
+ar60_an_ok = %f;
+if has(app_state.analysis) then ar60_an_ok = (app_state.analysis.model_type == "AR" & app_state.analysis.n_train == 180); end
+ck(ar60_an_ok, "BUG-09 GUI: Tech Growth n=300 AR(60) Run Analysis succeeds");
+on_walk_forward();
+ar60_wf_ok = %f;
+if has(app_state.cmp) then ar60_wf_ok = (app_state.cmp.wf.n_used == 5 & app_state.cmp.wf.min_train == 137); end
+ck(ar60_wf_ok, "BUG-09 GUI: Tech Growth n=300 AR(60) Walk Forward completes 5 folds (min_train=137, df>=16)");
+
+// N-4: Uncommitted ed_folds edit invalidates stale cmp when Run Analysis runs
+set(gui.ed_folds, "string", "3");
+on_run_analysis();
+ck(~has(app_state.cmp) & strindex(strcat(get(gui.lb_res, "string"), " "), "VALIDATED") == [], ..
+   "N-4 GUI: uncommitted fold-count change clears stale VALIDATED comparison on Run Analysis");
+set(gui.ed_folds, "string", "5"); on_model_params_changed();
+
+// 5. BUG-09 GUI: Impossible AR(60) on 120-row dataset fails cleanly without crashing or false VALIDATED label or LR contamination
+csv120 = TMPDIR + "/gui_120_bug09.csv";
+l120 = ["Date,Open,High,Low,Close,Volume"];
+for kk = 1:120
+    cc = 100 + 2 * sin(kk * 0.25) + 0.05 * kk;
+    mm_k = 1 + floor((kk - 1) / 28); dd_k = modulo(kk - 1, 28) + 1;
+    l120 = [l120; msprintf("2024-%02d-%02d,%.4f,%.4f,%.4f,%.4f,1000", mm_k, dd_k, cc, cc+1, cc-1, cc)];
+end
+mputl(l120, csv120);
+use_custom_csv(csv120);
+set(gui.model_popup, "value", 2); on_model_changed();
+set(gui.ed_lookback, "string", "10"); on_model_params_changed();
+on_walk_forward();
+ck(has(app_state.cmp) & strindex(strcat(get(gui.lb_res, "string"), " "), "VALIDATED") <> [], "BUG-09 GUI: valid 120-bar AR(10) establishes VALIDATED baseline");
+// Edit lookback to 60 without pressing Enter and trigger Walk Forward -> must invalidate old cmp & not show VALIDATED
+set(gui.ed_lookback, "string", "60");
+on_walk_forward();
+ck(~has(app_state.cmp) & strindex(strcat(get(gui.lb_res, "string"), " "), "VALIDATED") == [] & ..
+   strindex(get(gui.status, "string"), "Walk-forward failed:") <> [], ..
+   "BUG-09 GUI: invalid AR(60) Walk Forward clears old VALIDATED state and reports error cleanly");
+
+// Run LR at lb=60 -> LR succeeds independently, Compare fails without corrupting LR
+set(gui.model_popup, "value", 1); on_model_changed();
+on_run_analysis();
+lr_indep_ok = %f;
+if has(app_state.analysis) then lr_indep_ok = (app_state.analysis.model_type == "LR"); end
+ck(lr_indep_ok, "BUG-09 GUI: LR Run Analysis unaffected by AR(60)");
+on_compare();
+lr_kept_ok = %f;
+if has(app_state.analysis) then lr_kept_ok = (app_state.analysis.model_type == "LR"); end
+ck(~has(app_state.cmp) & lr_kept_ok & ..
+   strindex(strcat(get(gui.lb_res, "string"), " "), "VALIDATED") == [], ..
+   "BUG-09 GUI: failing AR(60) Compare keeps LR READY without VALIDATED contamination");
+
+// 6. F-10 fix: invalid unused strategy field (Buy threshold="abc") does NOT block Compare or Walk Forward
+set(gui.dataset_popup, "value", 1); on_dataset_changed();
+set(gui.ed_lookback, "string", "10"); on_model_params_changed();
+invalidate("all");
+set(gui.ed_buy, "string", "abc");
+on_compare();
+ck(has(app_state.cmp) & strindex(strcat(get(gui.lb_cmp, "string"), " "), "No comparison yet") == [], ..
+   "F-10 GUI: invalid unused strategy field does not block Compare Models when no analysis exists");
+invalidate("all");
+on_walk_forward();
+ck(has(app_state.cmp) & has(app_state.analysis), ..
+   "F-10 GUI: invalid unused strategy field does not block Walk Forward when no analysis exists");
+set(gui.ed_buy, "string", "0.5");
+
+// 7. F-2 + BUG-08 GUI: Gemini cloud mode triggers zero host/http calls on ordinary actions and zero URL/temp/status leak on Explain
+setenv("STOCKVISION_AI_KEY", "AIzaSy_GUI_ADVERSARIAL_777");
+global g_host_cnt g_post_cnt g_post_url g_post_hdrs;
+g_host_cnt = 0; g_post_cnt = 0; g_post_url = ""; g_post_hdrs = [];
+funcprot(0);
+function st_gh = host(c_gh)
+    global g_host_cnt; g_host_cnt = g_host_cnt + 1; st_gh = 99;
+endfunction
+function [rv_g, hc_g] = ee_http_post_json(u_g, h_g, b_g, t_g)
+    global g_post_cnt g_post_url g_post_hdrs
+    g_post_cnt = g_post_cnt + 1; g_post_url = u_g; g_post_hdrs = h_g;
+    rv_g = struct("error", struct("message", "Mocked GUI failure with key=AIzaSy_GUI_ADVERSARIAL_777"));
+    hc_g = 403;
+endfunction
+
+set(gui.ai_mode_popup, "value", 2); on_ai_mode_changed();
+on_run_analysis(); on_compare(); on_walk_forward(); on_run_backtest();
+set(gui.ed_buy, "string", "0.6"); on_strategy_changed();
+set(gui.ed_buy, "string", "0.5");
+show_info_tab("ai"); show_info_tab("dq");
+ck(g_host_cnt == 0 & g_post_cnt == 0, "F-2 GUI isolation: ordinary actions in AI mode make 0 host and 0 HTTP calls");
+
+on_explain();
+f_tmp1 = TMPDIR + filesep() + "sv_ai_req.json";
+f_tmp2 = TMPDIR + filesep() + "sv_ai_resp.txt";
+ck(g_host_cnt == 0 & g_post_cnt == 1, "F-2 GUI Explain: uses single native http_post call with 0 host calls");
+ck(strindex(g_post_url, "AIzaSy_GUI_ADVERSARIAL_777") == [] & strindex(g_post_url, "key=") == [] & ..
+   or(g_post_hdrs == "x-goog-api-key: AIzaSy_GUI_ADVERSARIAL_777"), ..
+   "F-2 GUI Explain: omits key from URL and authenticates via x-goog-api-key header");
+ck(strindex(get(gui.status, "string"), "ADVERSARIAL_777") == [] & ..
+   strindex(strcat(app_state.info_ai, " "), "ADVERSARIAL_777") == [] & ~isfile(f_tmp1) & ~isfile(f_tmp2), ..
+   "F-2 GUI Explain: failure fallback leaks zero secrets in status/panel and leaves zero TMPDIR files");
+
+setenv("STOCKVISION_AI_KEY", "");
+clear host ee_http_post_json;
+global APP_DIR;
+exec(APP_DIR + "explanation_engine.sce", -1);
+
+on_reset();
+
+// 8. Twelve Data configuration diagnostics & mocked live India NSE (INFY) fetch in GUI
+set(gui.dataset_popup, "value", 5); on_dataset_changed();
+ck(app_state.symbol == "INFY" & app_state.exchange == "NSE" & ~has(app_state.data), "TD GUI config: Live NSE selects INFY placeholder without stale data");
+
+// 8a. Malformed JSON config shows configuration error (NOT misleading missing-key message)
+funcprot(0);
+function dummy_cfg = mda_load_config(p)
+    dummy_cfg = mda_default_config();
+    dummy_cfg.config_source = "C:/fake/config/market_data_config.json";
+    dummy_cfg.config_error = "Malformed JSON config at: C:/fake/config/market_data_config.json";
+endfunction
+on_fetch_market_data();
+st_mal = get(gui.status, "string");
+dq_mal = strcat(app_state.info_dq, " ");
+ck(strindex(st_mal, "Malformed JSON config") <> [] & strindex(st_mal, "API key required") == [], ..
+   "TD GUI config: malformed JSON displays real config error (not misleading missing-key message)");
+ck(strindex(dq_mal, "MARKET DATA CONFIGURATION ERROR") <> [] & strindex(dq_mal, "No Dataset Loaded") <> [], ..
+   "TD GUI config: empty Live placeholder Info panel avoids false active-dataset claim");
+
+// 8b. Mocked valid config + mocked http_get on Live India NSE (INFY) succeeds without key leakage
+function dummy_cfg = mda_load_config(p)
+    dummy_cfg = mda_default_config();
+    dummy_cfg.api_key = "TD_GUI_DUMMY_SECRET_42";
+    dummy_cfg.cache_enabled = %f;
+    dummy_cfg.config_source = "mocked_test_config";
+endfunction
+global g_td_http_url; g_td_http_url = "";
+function r_td = http_get(u_td)
+    global g_td_http_url APP_DIR;
+    g_td_http_url = u_td;
+    r_td = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
+endfunction
+on_fetch_market_data();
+ck(has(app_state.data) & app_state.data.symbol == "INFY" & app_state.data.exchange == "NSE" & ..
+   app_state.data.source_mode == "LIVE_MARKET", "TD GUI fetch: INFY NSE live fetch succeeds with resolved config");
+ck(strindex(g_td_http_url, "exchange=NSE") <> [] & strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [] & ..
+   strindex(strcat(app_state.info_dq, " "), "TD_GUI_DUMMY_SECRET_42") == [], ..
+   "TD GUI fetch: status bar and Data Quality panel never leak API key");
+clear mda_load_config http_get;
+global APP_DIR;
+exec(APP_DIR + "market_data_adapter.sce", -1);
+on_reset();
+
 mprintf("\nGUI VERIFICATION: %d failure(s)\n", nfail);
 if nfail > 0 then
-    error("GUI workflow verification failed with " + string(nfail) + " failure(s).");
+    mprintf("FAIL: GUI workflow verification failed with %d failure(s).\n", nfail);
     exit(1);
 else
     exit(0);

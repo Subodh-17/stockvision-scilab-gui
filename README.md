@@ -5,16 +5,16 @@ subtitle: "README (V3) | Scilab GUIVerse Hackathon"
 
 I built StockVision as an interactive Scilab desktop application for stock-market analysis, forecasting, model comparison, validation and backtesting. Version 3 elevates it into a **quantitative research and forecasting terminal**: controls, embedded charts, data-quality anomaly flags, exact 95% OLS prediction intervals, dynamic quantitative research commentary, multi-fold walk-forward validation, and an illustrative backtest with realistic execution lag, slippage, and exposure metrics—all inside a single integrated window.
 
-**Core idea.** A point prediction without uncertainty and without honest benchmarking is incomplete. StockVision lets a researcher or learner compare three statistical forecasting approaches against a naive persistence baseline on the *same* chronological evaluation window, validate them forward in time across sequential market regimes, estimate defensible 95% prediction intervals, and inspect how strategy signals behave under explicit trading friction. When the models do not beat the baseline, the application reports that result plainly.
+**Core idea.** A point prediction without uncertainty and without honest benchmarking is incomplete. StockVision lets a researcher or learner compare four statistical forecasting approaches (Linear Regression, Ridge Regression L2, AR, and Holt exponential smoothing) against a naive persistence baseline on the *same* chronological evaluation window, validate them forward in time across sequential market regimes, estimate defensible 95% prediction intervals, and inspect how strategy signals behave under explicit trading friction. When the models do not beat the baseline, the application reports that result plainly.
 
 ![Final integrated dashboard (captured from the running application)](05_GUI_Screenshots/09_Final_Dashboard.png)
 
 # 1. What StockVision does
 
-- Ingests real market data (US & Indian stocks via Twelve Data API), prepackaged offline mock feeds, bundled synthetic datasets, or custom CSV files, validating OHLCV integrity, flagging anomalies (price spikes >50%, zero volume, date gaps >14 days), and preserving full provider provenance.
-- Fits **Linear Regression**, an **AR (autoregressive)** time-series model, and **Holt exponential smoothing**, alongside a **naive last-value baseline**.
-- Generates exact **95% prediction intervals** incorporating residual variance and feature leverage for next-step forecasts.
-- Evaluates all four models on one shared chronological test window with RMSE, MAE, MAPE (zero-price safe), R^2, directional accuracy, Theil's $U_1$ and $U_2$, and sample power counters.
+- Ingests market data (US & Indian stocks via Twelve Data API when configured), prepackaged offline mock feeds, bundled synthetic datasets, or custom CSV files, validating OHLCV integrity, flagging anomalies (price spikes >50%, zero volume, date gaps >14 days), and preserving full provider provenance.
+- Fits **Linear Regression**, **Ridge Regression (L2)**, an **AR (autoregressive)** time-series model, and **Holt exponential smoothing**, alongside a **naive last-value baseline**.
+- Generates exact **95% prediction intervals** incorporating residual variance and feature leverage for next-step forecasts (plus approximate residual bands for Holt ES).
+- Evaluates all models on one shared chronological test window (4 models by default, or all 5 including Ridge L2) with RMSE, MAE, MAPE (zero-price safe), $R^2$, directional accuracy, Theil's $U_1$ and $U_2$, and sample power counters.
 - Runs expanding-window **walk-forward validation** across multiple folds, tracking fold RMSE standard deviation and total evaluated observations.
 - Synthesizes a **dynamic quantitative research interpretation** covering benchmark rankings, naive comparison, directional timing, sample power, and methodological caveats.
 - Backtests strategy signals with a one-day execution lag, configurable transaction costs, and slippage against a **buy-and-hold** benchmark over the same period, reporting return, drawdown, Sharpe, Calmar ratio, market exposure %, and cumulative costs paid.
@@ -32,7 +32,7 @@ Everything is core Scilab, with no toolboxes and no external dependencies:
 - **Numerics:** least squares through the backslash operator, vectors/matrices for features and metrics.
 - **Plotting:** `plot`, `bar`, tick/legend control inside the embedded axes.
 - **I/O:** `mgetl`/`mputl`, `uiputfile`/`uigetfile`, `xs2pdf`.
-- **Networking & JSON Parsing:** Native Scilab `http_get`, `fromJSON`, and `toJSON` for real-time market data queries and response normalization without external Python or curl binaries.
+- **Networking & JSON Parsing:** Native Scilab `http_get`, `http_post`, `fromJSON`, and `toJSON` for market-data queries (`http_get`), optional Gemini forecast explanations (`http_post` with `x-goog-api-key` header authentication), and response normalization without external Python or curl binaries.
 
 # 4. Models implemented
 
@@ -62,7 +62,7 @@ One Scilab figure; nothing opens in a separate window.
 |-------|-------------------------|
 | Left column | Dataset, model, split slider, MA toggle, AR lookback, walk-forward folds, BUY/SELL thresholds, capital, cost, slippage; action buttons |
 | Top centre | Price and prediction chart (embedded axes) with colour key and 95% prediction interval whisker |
-| Top right | Info panel with 3 tabs: **Data Quality**, **Assumptions**, and **Interpretation** |
+| Top right | Info panel with 4 tabs: **Data Quality**, **Assumptions**, **Interpretation**, and **AI Insights** |
 | Middle | Model results (point forecast, 95% PI, metrics); comparison table with ranking; comparison bar chart |
 | Strip | Backtest headline: return, drawdown, Sharpe, Calmar ratio, exposure %, costs paid |
 | Bottom | Equity-curve chart (strategy vs buy-and-hold); backtest summary; walk-forward table |
@@ -70,7 +70,7 @@ One Scilab figure; nothing opens in a separate window.
 
 Design rules: charts are refreshed by deleting only the children of their own axes, never with `clf`/`scf`/`xdel`, so the controls always survive. Empty charts show a native "No analysis yet" placeholder. Buttons that need results (Run Backtest, Export) are disabled until a result exists. Any change that invalidates results (dataset, split, lookback, model, folds, costs) clears exactly the affected panels, so stale numbers cannot stay on screen. Errors appear in the status bar; popups are used only for real failures and for Model Info.
 
-Code layout: `model_engine.sce` holds all modelling, uncertainty estimation, dynamic quantitative interpretation, and export logic with zero GUI dependencies; `gui_app.sce` builds widgets, manages reactive state, and renders charts.
+Code layout: `model_engine.sce` holds all modelling, uncertainty estimation, dynamic quantitative interpretation, and export logic with zero GUI dependencies; `market_data_adapter.sce` handles Twelve Data retrieval, caching, validation, and mock fixtures; `explanation_engine.sce` handles deterministic offline and optional Gemini Mode B briefings; `gui_app.sce` builds widgets, manages reactive state, and renders charts.
 
 # 6. Data pipeline
 
@@ -135,12 +135,13 @@ Settings: 80/20 split, AR lookback 10, ES alpha 0.3 / beta 0.1, 5 folds. Lower R
 
 # 11. Limitations
 
-- Real market data feeds (Twelve Data free tier) provide 15-minute delayed or end-of-day daily bars (8 API credits/min). Prepackaged offline mock feeds and synthetic benchmarks are provided for offline testing. Educational research tool, **not investment advice**.
-- One fixed train/test split for the headline metrics; walk-forward uses five folds on 300 rows.
-- The AR lookback and ES alpha/beta are user-chosen or fixed, not tuned; LR uses all 12 features with no regularization.
+- Real market data feeds (Twelve Data free tier) provide 15-minute delayed or end-of-day daily bars (8 API credits/min). Prepackaged offline mock feeds and synthetic benchmarks are provided for offline testing. Live external API requests to Twelve Data (`api.twelvedata.com`) and Google Gemini (`generativelanguage.googleapis.com`) are **not** executed by the offline verification suites (verified via mocked transports and `127.0.0.1` loopback HTTP tests). Educational research tool, **not investment advice**.
+- Twelve Data authentication still passes `&apikey=` in the query string of native `http_get(url)` (open security follow-up documented in `reports/audit/TWELVE_DATA_CONFIGURATION_FIX.md`); Google Gemini Mode B uses native `http_post` with the `x-goog-api-key` header.
+- One fixed train/test split for the headline metrics; walk-forward uses five folds on 300 rows (automatic reduction when shorter).
+- The AR lookback and ES alpha/beta are user-chosen or fixed, not tuned; LR uses all 12 features with no regularization; Ridge L2 uses fixed $\lambda = 1.0$.
 - The backtest covers a short window (typically 60 days), is long/cash only, and omits bid/ask spread, partial fills, intraday moves and market impact. Annualized figures from short windows are extrapolations.
 - 95% prediction intervals assume normally distributed innovations and homoscedastic residual variance.
-- Tested and verified on **Windows 11 using Scilab 2026.1.0** (native CLI and graphics contexts) and on Linux Scilab 2024.0.0. The dashboard is laid out for about 1500 x 980 px; on smaller screens text panels scroll.
+- Tested and verified on **Windows 11 using Scilab 2026.1.0** (`WScilex-cli.exe` / `WScilex.exe`, `-nb -f`). Earlier releases were also exercised on Linux Scilab 2024.0.0. The dashboard is laid out for about 1500 x 980 px; on smaller screens text panels scroll.
 
 # 12. How to run
 
@@ -151,19 +152,25 @@ Settings: 80/20 split, AR lookback 10, ES alpha 0.3 / beta 0.1, 5 folds. Lower R
 exec("gui_app.sce", -1);
 ```
 
-Tests:
+Tests (Scilab `2026.1.0` headless/GUI suites; run in an isolated copy without private `config/market_data_config.json` to protect credentials and tracked benchmark artifacts):
+- **Headless engine tests (390 checks):**
+  - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_model_engine.sce`
+  - Linux: `scilab-cli -nb -f test_model_engine.sce`
+- **Market data adapter tests (110 checks):**
+  - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_market_data_adapter.sce`
+  - Linux: `scilab-cli -nb -f test_market_data_adapter.sce`
+- **Phase 3 Explanation Assistant suite (101 checks):**
+  - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_explanation_engine.sce`
+  - Linux: `scilab-cli -nb -f test_explanation_engine.sce`
 - **Phase 2 Ridge Forecasting & Validation suite (93 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_forecasting_phase2.sce`
   - Linux: `scilab-cli -nb -f test_forecasting_phase2.sce`
-- **Headless engine tests (311 checks):**
-  - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_model_engine.sce`
-  - Linux: `scilab-cli -nb -f test_model_engine.sce`
-- **Market data adapter tests (70 checks):**
-  - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_market_data_adapter.sce`
-  - Linux: `scilab-cli -nb -f test_market_data_adapter.sce`
-- **GUI workflow test (56 checks):**
+- **GUI workflow test (79 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_gui_workflow.sce`
-  - Linux: `xvfb-run -a scilab -nw -nb -f test_gui_workflow.sce`
+  - Linux: `xvfb-run -a scilab -nb -f test_gui_workflow.sce`
+- **Phase 5 Statistical Integrity suite (54 checks):**
+  - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_statistical_integrity_phase5.sce`
+  - Linux: `scilab-cli -nb -f test_statistical_integrity_phase5.sce`
 - **Regenerate sample outputs:**
   - `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f generate_sample_outputs.sce`
 
@@ -184,7 +191,8 @@ Tests:
 To fetch live daily OHLCV bars from Twelve Data (US stocks like `AAPL`, `MSFT` and Indian NSE/BSE stocks like `INFY`, `RELIANCE`):
 
 1. **Obtain an API key:** Register for free at [twelvedata.com](https://twelvedata.com) (free tier allows 8 API credits/min).
-2. **Option A — JSON Configuration File (Recommended for Local Dev):**
+2. **Configuration Precedence (Deterministic):** `TWELVE_DATA_API_KEY` process environment variable (highest) $\rightarrow$ JSON configuration file (`config/market_data_config.json`) $\rightarrow$ optional `.env` file (`TWELVE_DATA_API_KEY=...`, lowest). Empty or documented placeholder values (`YOUR_TWELVE_DATA_API_KEY_HERE`, `YOUR_ACTUAL_TWELVE_DATA_API_KEY`, `YOUR_KEY_HERE`) are safely ignored/rejected without overwriting valid lower-precedence keys. Paths resolve relative to the script/project location rather than depending on the current working directory.
+3. **Option A — JSON Configuration File (Recommended for Local Dev):**
    Copy `config/market_data_config.json.example` to `config/market_data_config.json`:
    ```json
    {
@@ -197,13 +205,15 @@ To fetch live daily OHLCV bars from Twelve Data (US stocks like `AAPL`, `MSFT` a
      "attribution": "Data provided by Twelve Data (twelvedata.com)"
    }
    ```
-   *(Note: `config/market_data_config.json` is automatically ignored by `.gitignore` to prevent credential exposure).*
-3. **Option B — Environment Variable:**
+   *(Note: `config/market_data_config.json` and `*.env` are ignored by `.gitignore` to prevent credential exposure).*
+4. **Option B — Environment Variable:**
    Set the `TWELVE_DATA_API_KEY` environment variable in your terminal before launching Scilab:
    - **PowerShell:** `$env:TWELVE_DATA_API_KEY = "YOUR_ACTUAL_TWELVE_DATA_API_KEY"`
    - **Command Prompt:** `set TWELVE_DATA_API_KEY=YOUR_ACTUAL_TWELVE_DATA_API_KEY`
    - **Bash/Linux:** `export TWELVE_DATA_API_KEY="YOUR_ACTUAL_TWELVE_DATA_API_KEY"`
-4. **Offline Mode:** If neither source provides an API key, StockVision runs seamlessly in 100% offline mode with bundled synthetic datasets (`Tech Growth`, `Blue Chip`, `Volatile`) and offline mock market fixtures (`Mock AAPL`, `Mock INFY`). Clicking **Fetch Live** without a key displays setup instructions in the Info panel without popping up blocking modal dialogs.
+5. **AI Insights Mode B (Optional Google Gemini API):**
+   Copy `config/ai_config.json.example` to `config/ai_config.json` (gitignored) or set `STOCKVISION_AI_KEY` / `GEMINI_API_KEY`. Mode B uses native Scilab `http_post` with header-based `x-goog-api-key` authentication (never OS shell args or `?key=` URL params) and falls back cleanly to Mode A (deterministic offline quantitative briefing) if unconfigured or unreachable.
+6. **Offline Mode:** If neither API key is configured, StockVision runs seamlessly in 100% offline mode with bundled synthetic datasets (`Tech Growth`, `Blue Chip`, `Volatile`), offline mock market fixtures (`Mock AAPL`, `Mock INFY`), and Mode A deterministic briefings. Clicking **Fetch Live** without a valid key (or with malformed config JSON) displays specific configuration diagnostics in the status bar and Info panel without popping up blocking modal dialogs or altering loaded offline data. *(Security note: migrating Twelve Data `http_get` from `?apikey=` query string to an HTTP `Authorization: apikey` header remains an open follow-up in `reports/audit/TWELVE_DATA_CONFIGURATION_FIX.md`.)*
 
 
 # 14. Expected outputs
@@ -212,18 +222,16 @@ To fetch live daily OHLCV bars from Twelve Data (US stocks like `AAPL`, `MSFT` a
 
 # 15. Verification summary
 
-- **Phase 6 Reproducible Benchmarking suite (`run_reproducible_benchmark.sce`): 95 checks, 0 failures** across real-market cached equities (US AAPL NASDAQ, India INFY NSE), offline periodic fixtures, and synthetic stochastic series, exporting canonical summary and detailed fold CSVs.
-- **Phase 5 Statistical Integrity suite (`test_statistical_integrity_phase5.sce`): 54 checks, 0 failures** verifying target alignment, AR lag indexing, independent metric hand-recomputation, flat-move guards, equal test counts, backtest execution lag, and forensic proof of the AR(10) mock anomaly vs real market data.
-- **Phase 3 Explanation Assistant suite (`test_explanation_engine.sce`): 83 checks, 0 failures** verifying structured snapshots, multi-model disagreement metrics, Theil U interpretation, prompt grounding, mocked AI response parsing, network failure fallback to Mode A, and GUI integration.
-- **Phase 2 Ridge Forecasting & Validation suite (`test_forecasting_phase2.sce`): 93 checks, 0 failures** verifying 13 features, anti-leakage invariants, Tikhonov conditioning, leverage-adjusted intervals, 5-model comparison, 5-model walk-forward, multi-market data (AAPL & INFY), and GUI callbacks.
-- **Engine tests (`test_model_engine.sce`): 311 checks, 0 failures** across 21 test sections under Scilab 2026.1.0 on Windows.
-- **Market data adapter tests (`test_market_data_adapter.sce`): 91 checks, 0 failures** covering API parsing, cache provenance, error sanitization, directory independence, and model integration.
-- **GUI workflow test (`test_gui_workflow.sce`): 58 checks, 0 failures**, driving live uicontrol callbacks, market data fetches, non-disruptive key validation, tab switching, and graphics contexts.
-- **Unit test suite total: 690 verified assertions (0 failures) across 6 independent suites.**
-- **Dedicated benchmark workflow (`run_reproducible_benchmark.sce`): 95 passing assertions.**
-- **Release gate verification (`verify_e2e_release.sce`): 54 checks in repository (52 passed + 2 explicitly skipped in clean release distribution without cache).**
-- Determinism: Repeated identical runs produce bit-for-bit identical predictions, explanations, and equity curves (`norm == 0`).
-- Regenerating sample outputs reproduces identical numbers.
+- **Headless Engine tests (`test_model_engine.sce`): 390 checks, 0 failures** across OLS, AR(p) two-tier adequacy/rank guards, Holt ES, Ridge, calendar serials (`iso_to_days`), signals, backtesting, intervals, and exports.
+- **Market Data Adapter tests (`test_market_data_adapter.sce`): 110 checks, 0 failures** covering API parsing, cache provenance, path sanitization, error redaction, cross-CWD config resolution, deterministic precedence (`env > JSON > .env`), placeholder/malformed JSON diagnostics, and model integration (offline/mocked `http_get`; live Twelve Data HTTP calls not executed).
+- **Phase 3 Explanation Assistant suite (`test_explanation_engine.sce`): 101 checks, 0 failures** verifying structured snapshots, disagreement metrics, prompt grounding, native `http_post` + `x-goog-api-key` header transport, `follow=%f`/`verbose=%f` flags, Mode A fallback, and redaction (offline/mocked transport; loopback verified separately; live Google Gemini HTTP calls not executed).
+- **Phase 2 Ridge Forecasting & Validation suite (`test_forecasting_phase2.sce`): 93 checks, 0 failures** verifying 13 features, anti-leakage invariants, Tikhonov conditioning, leverage-adjusted intervals, 5-model comparison, 5-model walk-forward, and multi-market fixtures.
+- **GUI workflow test (`test_gui_workflow.sce`): 79 checks, 0 failures**, driving live `uicontrol` callbacks, mocked market-data fetch, non-disruptive config diagnostics, AI Mode B call isolation, tab switching, and single-window graphics contexts.
+- **Phase 5 Statistical Integrity suite (`test_statistical_integrity_phase5.sce`): 54 checks, 0 failures** verifying target alignment, AR lag indexing, independent metric hand-recomputation ($10^{-12}$), and backtest friction.
+- **Unit test suite total: 827 verified assertions (0 failures) across 6 independent suites.**
+- **Dedicated benchmark workflow:** `run_reproducible_benchmark.sce` (**95 passed, 0 failed**, cached repo mode) and `tools/test_benchmark_nocache.sce` (**91 passed, 0 failed**, 5 offline datasets).
+- **Release gate verification (`tools/verify_e2e_release.sce`):** **54 passed, 0 failed, 0 skipped** in repository cached mode; **52 passed, 0 failed, 2 skipped** in clean-room (`STOCKVISION_NO_CACHE=1`) mode.
+- Determinism: Repeated identical runs produce bit-for-bit identical predictions, offline explanations, and equity curves (`norm == 0`).
 
 # 16. Changes based on hackathon feedback & V3 engineering
 
