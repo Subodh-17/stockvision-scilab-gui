@@ -307,27 +307,82 @@ ck(strindex(st_mal, "Malformed JSON config") <> [] & strindex(st_mal, "API key r
 ck(strindex(dq_mal, "MARKET DATA CONFIGURATION ERROR") <> [] & strindex(dq_mal, "No Dataset Loaded") <> [], ..
    "TD GUI config: empty Live placeholder Info panel avoids false active-dataset claim");
 
-// 8b. Mocked valid config + mocked http_get on Live India NSE (INFY) succeeds without key leakage
+// 8b. Mocked valid config + mocked http_get on Live India NSE (INFY) uses header auth & zero key leakage
 function dummy_cfg = mda_load_config(p)
     dummy_cfg = mda_default_config();
     dummy_cfg.api_key = "TD_GUI_DUMMY_SECRET_42";
     dummy_cfg.cache_enabled = %f;
     dummy_cfg.config_source = "mocked_test_config";
 endfunction
-global g_td_http_url; g_td_http_url = "";
-function r_td = http_get(u_td)
-    global g_td_http_url APP_DIR;
+global g_td_http_url g_td_http_hdrs g_td_http_tmo g_td_http_fol g_td_http_verb g_td_http_nargs g_td_http_mode;
+g_td_http_url = ""; g_td_http_hdrs = []; g_td_http_tmo = -1; g_td_http_fol = %t; g_td_http_verb = %t; g_td_http_nargs = 0; g_td_http_mode = "ok";
+function [r_td, hc_td] = http_get(u_td, headers, timeout, follow, verbose)
+    global g_td_http_url g_td_http_hdrs g_td_http_tmo g_td_http_fol g_td_http_verb g_td_http_nargs g_td_http_mode APP_DIR;
+    g_td_http_nargs = argn(2);
     g_td_http_url = u_td;
+    g_td_http_hdrs = headers;
+    g_td_http_tmo = timeout;
+    g_td_http_fol = follow;
+    g_td_http_verb = verbose;
+    if g_td_http_mode == "auth401" then
+        hc_td = 401;
+        r_td = "{""status"":""error"",""code"":401,""message"":""prefix=TD_GUI_DU... suffix=...secret_42""}";
+        return;
+    elseif g_td_http_mode == "redir302" then
+        hc_td = 302;
+        r_td = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
+        return;
+    end
+    hc_td = 200;
     r_td = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
 endfunction
 on_fetch_market_data();
 ck(has(app_state.data) & app_state.data.symbol == "INFY" & app_state.data.exchange == "NSE" & ..
    app_state.data.source_mode == "LIVE_MARKET", "TD GUI fetch: INFY NSE live fetch succeeds with resolved config");
-ck(strindex(g_td_http_url, "exchange=NSE") <> [] & strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [] & ..
+ck(g_td_http_nargs == 5 & g_td_http_fol == %f & g_td_http_verb == %f & g_td_http_tmo == 15 & ..
+   strindex(g_td_http_url, "https://api.twelvedata.com/time_series") == 1 & ..
+   strindex(g_td_http_url, "exchange=NSE") <> [] & strindex(g_td_http_url, "apikey=") == [] & ..
+   strindex(g_td_http_url, "TD_GUI_DUMMY_SECRET_42") == [] & or(g_td_http_hdrs == "Authorization: apikey TD_GUI_DUMMY_SECRET_42") & ..
+   strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [] & ..
    strindex(strcat(app_state.info_dq, " "), "TD_GUI_DUMMY_SECRET_42") == [], ..
-   "TD GUI fetch: status bar and Data Quality panel never leak API key");
-clear mda_load_config http_get;
+   "TD GUI fetch: enforces follow=%f, verbose=%f, timeout=15, HTTPS api.twelvedata.com, header auth, and zero secret leakage");
+
+// 8c. Provider 401 echoing standalone prefix & lowercase suffix (not covered by Authorization regex), and 302 redirect fail gracefully
+g_td_http_mode = "auth401";
+on_fetch_market_data();
+ck(strindex(get(gui.status, "string"), "Fetch failed:") <> [] & ..
+   strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [] & ..
+   strindex(get(gui.status, "string"), "TD_GUI_DU") == [] & ..
+   strindex(convstr(get(gui.status, "string"), "l"), "secret_42") == [] & ..
+   strindex(strcat(app_state.info_dq, " "), "TD_GUI_DUMMY_SECRET_42") == [], ..
+   "TD GUI fetch: 401 provider auth error masks >=8-char prefix and lowercase suffix outside Authorization line");
+g_td_http_mode = "redir302";
+prev_sym_8c = "";
+if has(app_state.data) then prev_sym_8c = app_state.data.symbol; end
+on_fetch_market_data();
+ck(strindex(get(gui.status, "string"), "Fetch failed:") <> [] & strindex(get(gui.status, "string"), "302") <> [], ..
+   "TD GUI fetch: 302 redirect is blocked cleanly in GUI workflow");
+clear mda_load_config http_get g_td_http_url g_td_http_hdrs g_td_http_tmo g_td_http_fol g_td_http_verb g_td_http_nargs g_td_http_mode;
 global APP_DIR;
+exec(APP_DIR + "market_data_adapter.sce", -1);
+
+// 8d. Real mda_load_config() in GUI ignores JSON allow_loopback_base_url:true with 0 HTTP calls to 127.0.0.1
+iso_8d = TMPDIR + filesep() + "sv_gui_iso_8d" + filesep();
+mkdir(iso_8d);
+mkdir(iso_8d + "config");
+mputl("{""provider"":""twelvedata"",""api_key"":""TD_GUI_DUMMY_SECRET_42"",""base_url"":""http://127.0.0.1:18080"",""allow_loopback_base_url"":true}", iso_8d + "config" + filesep() + "market_data_config.json");
+funcprot(0);
+function p8d = mda_project_root(); global iso_8d; p8d = iso_8d; endfunction
+global g_8d_calls iso_8d; g_8d_calls = 0;
+function [r8d, h8d] = http_get(u, h, t, f, v); global g_8d_calls; g_8d_calls = g_8d_calls + 1; r8d = ""; h8d = 200; endfunction
+on_fetch_market_data();
+ck(g_8d_calls == 0 & strindex(get(gui.status, "string"), "Fetch failed:") <> [] & ..
+   strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [], ..
+   "TD GUI boundary: real mda_load_config ignores allow_loopback_base_url=true with 0 loopback HTTP calls");
+mdelete(iso_8d + "config" + filesep() + "market_data_config.json");
+rmdir(iso_8d + "config");
+rmdir(iso_8d);
+clear mda_project_root http_get g_8d_calls iso_8d;
 exec(APP_DIR + "market_data_adapter.sce", -1);
 on_reset();
 

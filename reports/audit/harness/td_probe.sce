@@ -176,17 +176,23 @@ chdir(DECOY); note("D cwd=DECOY (has config/market_data_config.json), repo confi
 chdir(UNREL);
 
 // ---------------- E. fetch guard with a recording http_get stub ----------------
-global LASTURL GETCALLS STUBMODE; LASTURL = ""; GETCALLS = 0; STUBMODE = "ok";
-function r = http_get(u)
-    global LASTURL GETCALLS STUBMODE SRC_G
-    GETCALLS = GETCALLS + 1; LASTURL = u;
+global LASTURL LASTHDRS LASTFOL LASTVERB GETCALLS STUBMODE;
+LASTURL = ""; LASTHDRS = []; LASTFOL = %t; LASTVERB = %t; GETCALLS = 0; STUBMODE = "ok";
+function [r, hc] = http_get(u, headers, timeout, follow, verbose)
+    global LASTURL LASTHDRS LASTFOL LASTVERB GETCALLS STUBMODE SRC_G
+    GETCALLS = GETCALLS + 1; LASTURL = u; LASTHDRS = headers; LASTFOL = follow; LASTVERB = verbose;
     if STUBMODE == "ok" then
+        hc = 200;
         r = strcat(mgetl(SRC_G + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
     elseif STUBMODE == "throw_url" then
-        error("CURL failed for " + u);
+        error("CURL failed for " + u + " with " + strcat(headers, " "));
     elseif STUBMODE == "echo_key" then
-        k = part(u, strindex(u, "apikey=") + 7:length(u)); k = part(k, 1:min(length(k), max([1, strindex(k, "&") - 1])));
-        r = "{""status"":""error"",""code"":401,""message"":""**apikey** " + k + " is invalid or expired""}";
+        hc = 401;
+        h_str = strcat(headers, " ");
+        k = "UNKNOWN";
+        p = strindex(h_str, "apikey ");
+        if p <> [] then k = stripblanks(part(h_str, p(1)+7:length(h_str))); end
+        r = "{""status"":""error"",""code"":401,""message"":""Authorization: apikey " + k + " is invalid or expired""}";
     end
 endfunction
 global SRC_G; SRC_G = SRC;
