@@ -568,6 +568,90 @@ assert_true(strindex(clean_ci, "TD_Secret_999") == [] & strindex(clean_ci, "apik
             strindex(clean_ci, "Authorization: ***MASKED***") <> [], ..
             "mda_sanitize_error masks uppercase APIKEY, Authorization header, and raw key");
 
+// ---------------------------------------------------------------------------
+// Group 9: Header Authentication, Host Allowlist & Error Redaction
+// ---------------------------------------------------------------------------
+mprintf("\n--- Group 9: Twelve Data Header Auth & Base URL Security ---\n");
+
+// 13a. Base URL allowlist blocks non-HTTPS, userinfo @, untrusted hosts, and query/fragment overrides
+bad_bases = ["http://plain.invalid", ..
+             "https://api.twelvedata.com@evil.invalid", ..
+             "https://evil.invalid", ..
+             "https://api.twelvedata.com/x?y=1#"];
+for bi = 1:size(bad_bases, "*")
+    cfg_badb = mda_default_config();
+    cfg_badb.api_key = "TD_UNIT_HDR_KEY_99";
+    cfg_badb.cache_enabled = %f;
+    cfg_badb.base_url = bad_bases(bi);
+    b_blocked = %f;
+    try
+        mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_badb);
+    catch
+        b_blocked = (strindex(lasterror(), "base URL") <> []);
+    end
+    assert_true(b_blocked, "Blocks untrusted base_url before transport: " + bad_bases(bi));
+end
+
+// 13b. Direct http_get spy confirms zero ?apikey= in URL, Authorization header, and safe curl flags
+global hg_calls hg_argc hg_url hg_hdrs hg_timeout hg_follow hg_verbose hg_mode;
+hg_calls = 0; hg_argc = 0; hg_url = ""; hg_hdrs = []; hg_timeout = -1; hg_follow = %t; hg_verbose = %t; hg_mode = "ok";
+funcprot(0);
+function [rv_hg, hc_hg] = http_get(url_hg, headers, timeout, follow, verbose)
+    global hg_calls hg_argc hg_url hg_hdrs hg_timeout hg_follow hg_verbose hg_mode;
+    hg_calls = hg_calls + 1;
+    hg_argc = argn(2);
+    hg_url = url_hg; hg_hdrs = headers; hg_timeout = timeout; hg_follow = follow; hg_verbose = verbose;
+    if hg_mode == "throw_hdr" then
+        error("Transport failure Authorization: apikey TD_UNIT_HDR_KEY_99 url=" + url_hg);
+    elseif hg_mode == "echo_401" then
+        rv_hg = "{""status"":""error"",""code"":401,""message"":""Invalid key TD_UNIT_HDR_KEY_99""}";
+        hc_hg = 401;
+    else
+        rv_hg = strcat(mgetl(mda_adapter_dir() + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
+        hc_hg = 200;
+    end
+endfunction
+
+cfg_hdr = mda_default_config();
+cfg_hdr.api_key = "TD_UNIT_HDR_KEY_99";
+cfg_hdr.cache_enabled = %f;
+d_hdr = mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_hdr);
+assert_true(hg_calls == 1 & d_hdr.symbol == "INFY" & d_hdr.source_mode == "LIVE_MARKET", ..
+            "mda_http_get delegates cleanly to native http_get");
+assert_true(hg_argc == 5 & hg_timeout == 15 & hg_follow == %f & hg_verbose == %f, ..
+            "Native http_get enforces timeout=15, follow=%f, verbose=%f");
+assert_true(strindex(convstr(hg_url, "l"), "apikey") == [] & strindex(hg_url, "TD_UNIT_HDR_KEY_99") == [] & ..
+            or(hg_hdrs == "Authorization: apikey TD_UNIT_HDR_KEY_99"), ..
+            "Twelve Data API key sent strictly in Authorization: apikey header (zero ?apikey= in URL)");
+
+// 13c. Transport error and 401 payload echoing key never leak raw secret
+hg_mode = "throw_hdr";
+err_net_caught = %f; err_net_msg = "";
+try
+    mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_hdr);
+catch
+    err_net_caught = %t;
+    err_net_msg = strcat(lasterror(), " ");
+end
+assert_true(err_net_caught & strindex(err_net_msg, "TD_UNIT_HDR_KEY_99") == [] & ..
+            strindex(err_net_msg, "***MASKED") <> [], ..
+            "Transport exception redacts Authorization header and raw API key");
+
+hg_mode = "echo_401";
+err_401_caught = %f; err_401_msg = "";
+try
+    mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_hdr);
+catch
+    err_401_caught = %t;
+    err_401_msg = strcat(lasterror(), " ");
+end
+assert_true(err_401_caught & strindex(err_401_msg, "TD_UNIT_HDR_KEY_99") == [] & ..
+            strindex(err_401_msg, "***MASKED") <> [], ..
+            "Provider HTTP 401 error echoing API key is sanitized before propagation");
+
+clear http_get;
+exec(adapter_path, -1);
+
 if orig_env_12 <> "" then setenv("TWELVE_DATA_API_KEY", orig_env_12); end
 
 
