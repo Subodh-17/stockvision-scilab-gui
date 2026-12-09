@@ -1,0 +1,97 @@
+name: StockVision CI
+
+on:
+  push:
+    branches: [main, "fix/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  static-hygiene:
+    name: Static Security, Config & Link Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run static security and structure checks
+        run: python 01_Source_Code/scilab_gui_app/tools/verify_static_hygiene.py
+
+      - name: Check git diff formatting
+        run: git diff --check
+
+  scilab-tests:
+    name: Scilab 2026.1.0 Verification Suites
+    runs-on: ubuntu-latest
+    env:
+      SCILAB_VERSION: "2026.1.0"
+      SCILAB_URL: "https://www.scilab.org/download/2026.1.0/scilab-2026.1.0.bin.x86_64-linux-gnu.tar.xz"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Scilab 2026.1.0 Linux x64 runtime
+        id: cache-scilab
+        uses: actions/cache@v4
+        with:
+          path: ~/scilab-2026.1.0
+          key: scilab-linux-x64-2026.1.0-v1
+
+      - name: Install Scilab 2026.1.0 CLI & Xvfb dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxt6 libxrender1 libxtst6 libxi6 libncurses6 > /dev/null
+          if [ "${{ steps.cache-scilab.outputs.cache-hit }}" != "true" ]; then
+            curl -sSfL "$SCILAB_URL" -o /tmp/scilab.tar.xz
+            tar -xJf /tmp/scilab.tar.xz -C ~
+            rm -f /tmp/scilab.tar.xz
+          fi
+          echo "$HOME/scilab-2026.1.0/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Scilab binaries
+        run: |
+          scilab-cli -version
+          which scilab-adv-cli
+
+      - name: Run headless Scilab test suites (pure CLI)
+        working-directory: 01_Source_Code/scilab_gui_app
+        env:
+          STOCKVISION_NO_CACHE: "1"
+        run: |
+          mkdir -p ../../ci_logs
+          set -o pipefail
+          for suite in \
+            test_model_engine.sce \
+            test_market_data_adapter.sce \
+            test_statistical_integrity_phase5.sce \
+            tools/test_benchmark_nocache.sce \
+            tools/verify_e2e_release.sce; do
+            logname="$(basename "$suite" .sce).log"
+            echo "=== Running $suite ==="
+            scilab-cli -nb -quit -f "$suite" 2>&1 | tee "../../ci_logs/$logname"
+          done
+
+      - name: Run GUI-integrated Scilab suites under Xvfb (scilab-adv-cli)
+        working-directory: 01_Source_Code/scilab_gui_app
+        run: |
+          set -o pipefail
+          for suite in \
+            test_forecasting_phase2.sce \
+            test_explanation_engine.sce \
+            test_gui_workflow.sce; do
+            logname="$(basename "$suite" .sce).log"
+            echo "=== Running $suite under Xvfb ==="
+            xvfb-run -a scilab-adv-cli -nb -quit -f "$suite" 2>&1 | tee "../../ci_logs/$logname"
+          done
+
+      - name: Verify tracked outputs remain clean after CI execution
+        run: git status --porcelain
+
+      - name: Upload CI test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stockvision-scilab-logs
+          path: ci_logs/*.log

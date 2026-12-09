@@ -35,4 +35,4 @@ StockVision V3 progressed through structured engineering and verification phases
 ## 3. Immediate Next Action Required
 
 1. **Review Publication Package & Audit:** Review [`GITHUB_PUBLICATION_READINESS.md`](file:///E:/Projects/StockVision/reports/audit/GITHUB_PUBLICATION_READINESS.md) and the external publication bundle before authorizing staging/commit/push to `Subodh-17/stockvision-scilab-gui` (`main`).
-2. **Remaining Follow-Up (Post-Publication):** Migrate Twelve Data `http_get` from `?apikey=` query param to HTTP `Authorization: apikey` header (with `https://` host allowlist) in [`market_data_adapter.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/market_data_adapter.sce).
+2. **Post-Audit Security & CI Remediation Completed:** Migrated Twelve Data `http_get` from `?apikey=` query param to HTTP `Authorization: apikey` header with `https://api.twelvedata.com` host allowlist in [`market_data_adapter.sce`](01_Source_Code/scilab_gui_app/market_data_adapter.sce), added static hygiene validation (`01_Source_Code/scilab_gui_app/tools/verify_static_hygiene.py`), and added reproducible GitHub Actions CI (`.github/workflows/ci.yml`).

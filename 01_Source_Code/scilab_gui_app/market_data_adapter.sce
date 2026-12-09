@@ -841,6 +841,46 @@ endfunction
 // 6. Primary Fetch API
 // ---------------------------------------------------------------------------
 
+function [base_u, url_err] = mda_validate_base_url(raw_url)
+    // Enforces trusted HTTPS Twelve Data origin before constructing network requests.
+    base_u = "";
+    url_err = "";
+    if typeof(raw_url) <> "string" | size(raw_url, "*") <> 1 then
+        url_err = "Invalid market data base URL (expected scalar string).";
+        return;
+    end
+    u = stripblanks(raw_url);
+    while length(u) > 0 & part(u, length(u)) == "/"
+        u = part(u, 1:length(u)-1);
+    end
+    if u == "" then
+        url_err = "Invalid market data base URL (cannot be empty).";
+        return;
+    end
+    uc = asciimat(u);
+    if or(uc <= 32) | or(uc == 127) | strindex(u, "?") <> [] | strindex(u, "#") <> [] | strindex(u, "@") <> [] then
+        url_err = "Invalid characters in market data base URL.";
+        return;
+    end
+    ul = convstr(u, "l");
+    if ul <> "https://api.twelvedata.com" then
+        url_err = "Untrusted market data base URL (only https://api.twelvedata.com is allowed).";
+        return;
+    end
+    base_u = u;
+endfunction
+
+
+function [resp_val, http_code] = mda_http_get(request_url, headers_vec)
+    // Executes in-process HTTPS GET via Scilab's native libcurl gateway.
+    // Keeps Twelve Data API credentials in HTTP headers rather than query strings.
+    if exists("http_get") == 0 then
+        error("Native Scilab http_get transport is unavailable in this runtime.");
+    end
+    [resp_val, http_code] = http_get(request_url, headers=headers_vec, timeout=15, follow=%f, verbose=%f);
+endfunction
+
+
 function data = mda_fetch_market_data(symbol, exchange, outputsize, force_refresh, config_override)
     // Primary entry point for acquiring real market data.
     // Handles config loading, local caching, HTTP network fetch, and normalization.
@@ -900,16 +940,24 @@ function data = mda_fetch_market_data(symbol, exchange, outputsize, force_refres
     end
     cfg.api_key = fk_clean;
 
-    // Build URL
-    url = cfg.base_url + "/time_series?symbol=" + symbol + "&interval=1day&outputsize=" + ..
-          string(outputsize) + "&apikey=" + cfg.api_key;
+    // Validate base URL before transmitting any credential header
+    [base_u, base_err] = mda_validate_base_url(cfg.base_url);
+    if base_err <> "" then
+        error("Market data configuration error: " + base_err);
+    end
+
+    // Build URL without exposing API credentials in query parameters
+    url = base_u + "/time_series?symbol=" + symbol + "&interval=1day&outputsize=" + string(outputsize);
     if exchange <> "" & exchange <> "AUTO" then
         url = url + "&exchange=" + exchange;
     end
+    headers_vec = ["Authorization: apikey " + cfg.api_key];
 
-    // Perform HTTP request
+    // Perform HTTP request with header authentication
+    raw_res = [];
+    http_code_num = -1;
     try
-        raw_res = http_get(url);
+        [raw_res, http_code_num] = mda_http_get(url, headers_vec);
     catch
         net_err = mda_sanitize_error(lasterror(), cfg.api_key);
         error("Market data network error: Unable to reach Twelve Data API (" + net_err + ")." + ..
@@ -926,8 +974,13 @@ function data = mda_fetch_market_data(symbol, exchange, outputsize, force_refres
         end
     end
 
-    // Parse, validate, normalize
-    data = mda_parse_timeseries_response(raw_res, symbol, exchange, %f);
+    // Parse, validate, normalize (re-sanitize errors against raw API key leakage)
+    try
+        data = mda_parse_timeseries_response(raw_res, symbol, exchange, %f);
+    catch
+        resp_err = mda_sanitize_error(lasterror(), cfg.api_key);
+        error(resp_err);
+    end
 
     // Save to cache on success
     if cfg.cache_enabled then
