@@ -50,10 +50,12 @@ jobs:
           fi
           echo "$HOME/scilab-2026.1.0/bin" >> "$GITHUB_PATH"
 
-      - name: Verify Scilab binary
-        run: scilab-cli -version
+      - name: Verify Scilab binaries
+        run: |
+          scilab-cli -version
+          which scilab-adv-cli
 
-      - name: Run headless Scilab test suites
+      - name: Run headless Scilab test suites (pure CLI)
         working-directory: 01_Source_Code/scilab_gui_app
         env:
           STOCKVISION_NO_CACHE: "1"
@@ -63,8 +65,6 @@ jobs:
           for suite in \
             test_model_engine.sce \
             test_market_data_adapter.sce \
-            test_forecasting_phase2.sce \
-            test_explanation_engine.sce \
             test_statistical_integrity_phase5.sce \
             tools/test_benchmark_nocache.sce \
             tools/verify_e2e_release.sce; do
@@ -73,11 +73,18 @@ jobs:
             scilab-cli -nb -quit -f "$suite" 2>&1 | tee "../../ci_logs/$logname"
           done
 
-      - name: Run GUI workflow verification suite under Xvfb
+      - name: Run GUI-integrated Scilab suites under Xvfb (scilab-adv-cli)
         working-directory: 01_Source_Code/scilab_gui_app
         run: |
           set -o pipefail
-          xvfb-run -a scilab -nb -quit -f test_gui_workflow.sce 2>&1 | tee ../../ci_logs/test_gui_workflow.log
+          for suite in \
+            test_forecasting_phase2.sce \
+            test_explanation_engine.sce \
+            test_gui_workflow.sce; do
+            logname="$(basename "$suite" .sce).log"
+            echo "=== Running $suite under Xvfb ==="
+            xvfb-run -a scilab-adv-cli -nb -quit -f "$suite" 2>&1 | tee "../../ci_logs/$logname"
+          done
 
       - name: Verify tracked outputs remain clean after CI execution
         run: git status --porcelain
