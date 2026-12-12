@@ -4,6 +4,8 @@
 **Last Updated:** 2026-12-03  
 **Active Environment:** Windows 11 64-bit, Scilab `2026.1.0` (`WScilex-cli.exe`, zero external toolboxes required)
 
+> **GitHub status check (`2026-12-12`):** `main` is at `cba73ab` (PR #1, merged `2026-12-07`), so the publication prepared in §2 has happened; §2's "uncommitted" notes describe the local state before publication. `main` has no CI workflow yet. Open PRs: #2 (`.gitignore` hygiene) and #3 (Twelve Data `Authorization` header and Scilab CI; CI passing on `3878c4c`).
+
 ---
 
 ## 1. Preserved Phase History (Baseline Prior to This Sprint)
