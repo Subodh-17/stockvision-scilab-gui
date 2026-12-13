@@ -314,18 +314,22 @@ function dummy_cfg = mda_load_config(p)
     dummy_cfg.cache_enabled = %f;
     dummy_cfg.config_source = "mocked_test_config";
 endfunction
-global g_td_http_url; g_td_http_url = "";
-function r_td = http_get(u_td)
-    global g_td_http_url APP_DIR;
+global g_td_http_url g_td_http_hdrs; g_td_http_url = ""; g_td_http_hdrs = [];
+function [r_td, hc_td] = http_get(u_td, headers, timeout, follow, verbose)
+    global g_td_http_url g_td_http_hdrs APP_DIR;
     g_td_http_url = u_td;
+    g_td_http_hdrs = headers;
     r_td = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
+    hc_td = 200;
 endfunction
 on_fetch_market_data();
 ck(has(app_state.data) & app_state.data.symbol == "INFY" & app_state.data.exchange == "NSE" & ..
    app_state.data.source_mode == "LIVE_MARKET", "TD GUI fetch: INFY NSE live fetch succeeds with resolved config");
-ck(strindex(g_td_http_url, "exchange=NSE") <> [] & strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [] & ..
+ck(strindex(g_td_http_url, "exchange=NSE") <> [] & strindex(convstr(g_td_http_url, "l"), "apikey") == [] & ..
+   or(g_td_http_hdrs == "Authorization: apikey TD_GUI_DUMMY_SECRET_42") & ..
+   strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [] & ..
    strindex(strcat(app_state.info_dq, " "), "TD_GUI_DUMMY_SECRET_42") == [], ..
-   "TD GUI fetch: status bar and Data Quality panel never leak API key");
+   "TD GUI fetch: header auth omits apikey from URL and leaks zero secrets in status bar or Data Quality panel");
 clear mda_load_config http_get;
 global APP_DIR;
 exec(APP_DIR + "market_data_adapter.sce", -1);
