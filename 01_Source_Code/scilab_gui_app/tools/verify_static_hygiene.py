@@ -1,5 +1,5 @@
 """
-Static security, configuration, Scilab structure, and README link validator
+Static security, configuration, Scilab structure, and documentation hygiene validator
 for StockVision. Safe to execute in any Python 3 environment without Scilab.
 """
 
@@ -37,8 +37,6 @@ def check_example_configs() -> list[str]:
 def check_header_auth_and_no_live_secrets() -> list[str]:
     errors = []
     mda = (APP_DIR / "market_data_adapter.sce").read_text(encoding="utf-8")
-    if '"&apikey="' in mda or '"?apikey="' in mda:
-        errors.append("market_data_adapter.sce still constructs query-parameter apikey URLs")
     if 'headers_vec = ["Authorization: apikey " + cfg.api_key]' not in mda:
         errors.append("market_data_adapter.sce missing Authorization: apikey header construction")
     if "function [base_u, url_err] = mda_validate_base_url" not in mda:
@@ -48,21 +46,63 @@ def check_header_auth_and_no_live_secrets() -> list[str]:
     if '"x-goog-api-key: " + api_key_str' not in ee:
         errors.append("explanation_engine.sce missing x-goog-api-key header construction")
 
-    live_key_re = re.compile(r"AIza[0-9A-Za-z_-]{35}")
+    # Detect URL query-string credential construction across non-test Scilab scripts (case-insensitive).
+    url_cred_re = re.compile(
+        r'"[^"\r\n]*?[?&](?:apikey|api_key|key)=',
+        re.I,
+    )
+    test_excludes = {
+        "verify_e2e_release.sce",
+        "test_benchmark_nocache.sce",
+    }
+    for sce in sorted(APP_DIR.rglob("*.sce")):
+        if sce.name in test_excludes or sce.name.startswith("test_"):
+            continue
+        for idx, raw_ln in enumerate(sce.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            # Strip // comments only when outside double-quoted Scilab string literals
+            code_part = raw_ln
+            in_dq = False
+            ci = 0
+            while ci < len(raw_ln):
+                ch = raw_ln[ci]
+                if ch == '"':
+                    in_dq = not in_dq
+                elif not in_dq and raw_ln[ci : ci + 2] == "//":
+                    code_part = raw_ln[:ci]
+                    break
+                ci += 1
+            if url_cred_re.search(code_part):
+                errors.append(
+                    f"Potential URL query-string API credential in {sce.relative_to(REPO_ROOT)}:{idx}"
+                )
+
+    live_secret_res = [
+        ("Google API key", re.compile(r"AIza[0-9A-Za-z_-]{35}")),
+        ("GitHub token", re.compile(r"\b(?:gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,})\b")),
+        ("Secret key prefix sk-", re.compile(r"\bsk-[0-9A-Za-z_-]{24,}\b")),
+        ("JSON hex api_key literal", re.compile(r'"api_key"\s*:\s*"[0-9a-fA-F]{24,}"')),
+    ]
     output_url_re = re.compile(
         r"(apikey=|api_key=|api\.twelvedata\.com|generativelanguage\.googleapis\.com|authorization\s*:)",
         re.I,
     )
+    scan_files: list[Path] = []
     for scan_dir in (APP_DIR, REPO_ROOT / "06_Sample_Outputs", REPO_ROOT / "config"):
         for f in sorted(scan_dir.rglob("*")):
-            if not f.is_file() or f.suffix.lower() not in {".sce", ".sci", ".csv", ".txt", ".json", ".example"}:
-                continue
-            txt = f.read_text(encoding="utf-8", errors="replace")
-            if live_key_re.search(txt):
-                errors.append(f"Potential live Google API key pattern in {f.relative_to(REPO_ROOT)}")
-            if f.is_relative_to(REPO_ROOT / "06_Sample_Outputs") or f.is_relative_to(APP_DIR / "outputs"):
-                if output_url_re.search(txt):
-                    errors.append(f"Request URL or credential marker in sample output: {f.relative_to(REPO_ROOT)}")
+            if f.is_file() and f.suffix.lower() in {".sce", ".sci", ".csv", ".txt", ".json", ".example"}:
+                scan_files.append(f)
+    for root_doc in (REPO_ROOT / "README.md", REPO_ROOT / "CURRENT_STATUS.md"):
+        if root_doc.is_file():
+            scan_files.append(root_doc)
+
+    for f in scan_files:
+        txt = f.read_text(encoding="utf-8", errors="replace")
+        for label, pat in live_secret_res:
+            if pat.search(txt):
+                errors.append(f"Potential live credential ({label}) in {f.relative_to(REPO_ROOT)}")
+        if f.is_relative_to(REPO_ROOT / "06_Sample_Outputs") or f.is_relative_to(APP_DIR / "outputs"):
+            if output_url_re.search(txt):
+                errors.append(f"Request URL or credential marker in sample output: {f.relative_to(REPO_ROOT)}")
     return errors
 
 
@@ -90,24 +130,34 @@ def check_scilab_function_balance() -> list[str]:
     return errors
 
 
-def check_readme_links() -> list[str]:
+def check_doc_links_and_paths() -> list[str]:
     errors = []
-    readme = REPO_ROOT / "README.md"
     link_re = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
-    in_fence = False
-    for idx, line in enumerate(readme.read_text(encoding="utf-8").splitlines(), 1):
-        if line.strip().startswith("```"):
-            in_fence = not in_fence
+    machine_path_re = re.compile(r"(?i)(?:file:///|[A-Za-z]:[/\\](?:Projects|Users|soc|work|repos?)(?:[/\\]|$))")
+    for doc_name in ("README.md", "CURRENT_STATUS.md"):
+        doc = REPO_ROOT / doc_name
+        if not doc.is_file():
+            errors.append(f"Missing documentation file: {doc_name}")
             continue
-        if in_fence:
-            continue
-        for m in link_re.finditer(line):
-            target = m.group(1).strip().split()[0]
-            if target.startswith(("http://", "https://", "mailto:", "#")):
+        in_fence = False
+        for idx, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
+            if line.strip().startswith("```"):
+                in_fence = not in_fence
                 continue
-            rel = unquote(target.split("#", 1)[0])
-            if rel and not (readme.parent / rel).resolve().exists():
-                errors.append(f"Broken README link at line {idx}: {target}")
+            if in_fence:
+                continue
+            if machine_path_re.search(line):
+                errors.append(f"Machine-specific local path or file:// URI in {doc_name}:{idx}")
+            for m in link_re.finditer(line):
+                target = m.group(1).strip().split()[0]
+                if target.startswith(("http://", "https://", "mailto:", "#")):
+                    continue
+                if target.lower().startswith("file:"):
+                    errors.append(f"Non-portable file:// link in {doc_name}:{idx}: {target}")
+                    continue
+                rel = unquote(target.split("#", 1)[0])
+                if rel and not (doc.parent / rel).resolve().exists():
+                    errors.append(f"Broken {doc_name} link at line {idx}: {target}")
     return errors
 
 
@@ -116,7 +166,7 @@ def main() -> int:
         ("Example configs", check_example_configs),
         ("Header auth & secret scan", check_header_auth_and_no_live_secrets),
         ("Scilab function balance", check_scilab_function_balance),
-        ("README relative links", check_readme_links),
+        ("Docs links & local path scan", check_doc_links_and_paths),
     ]
     all_errors: list[str] = []
     for label, fn in checks:

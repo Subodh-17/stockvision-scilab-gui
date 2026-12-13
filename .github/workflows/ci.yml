@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -21,7 +23,17 @@ jobs:
         run: python 01_Source_Code/scilab_gui_app/tools/verify_static_hygiene.py
 
       - name: Check git diff formatting
-        run: git diff --check
+        env:
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$GITHUB_BASE_REF" ]; then
+            git fetch --no-tags origin "$GITHUB_BASE_REF"
+            git diff --check "origin/${GITHUB_BASE_REF}...HEAD"
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            git diff --check HEAD~1 HEAD
+          else
+            git diff --check
+          fi
 
   scilab-tests:
     name: Scilab 2026.1.0 Verification Suites
@@ -87,7 +99,14 @@ jobs:
           done
 
       - name: Verify tracked outputs remain clean after CI execution
-        run: git status --porcelain
+        run: |
+          git diff --exit-code
+          dirty="$(git status --porcelain)"
+          if [ -n "$dirty" ]; then
+            echo "Unexpected modified or untracked files left after CI execution:"
+            echo "$dirty"
+            exit 1
+          fi
 
       - name: Upload CI test logs
         if: always()
