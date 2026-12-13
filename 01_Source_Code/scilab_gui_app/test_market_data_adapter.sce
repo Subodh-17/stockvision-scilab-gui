@@ -645,6 +645,26 @@ function [rv_hg, hc_hg] = http_get(url_hg, headers, timeout, follow, verbose)
         pad_prefix = strcat(repmat("X", 1, 188), "");
         rv_hg = pad_prefix + "TD_UNIT_HDR_KEY_99_TRAILING_TEXT";
         hc_hg = 500;
+    elseif hg_mode == "http_200_struct_no_status" then
+        base_st = fromJSON(strcat(mgetl(mda_adapter_dir() + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), ""));
+        rv_hg = struct("meta", base_st.meta, "values", base_st.values);
+        hc_hg = 200;
+    elseif hg_mode == "http_200_wrong_status_and_meta" then
+        base_st = fromJSON(strcat(mgetl(mda_adapter_dir() + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), ""));
+        rv_hg = struct("status", 200, "meta", 123, "values", base_st.values);
+        hc_hg = 200;
+    elseif hg_mode == "http_503_struct_err_empty" then
+        rv_hg = struct("error", struct());
+        hc_hg = 503;
+    elseif hg_mode == "http_200_struct_err_no_msg" then
+        rv_hg = struct("status", "error", "code", 403);
+        hc_hg = 200;
+    elseif hg_mode == "http_502_struct_wrong_types" then
+        rv_hg = struct("message", [1, 2], "error", 502);
+        hc_hg = 502;
+    elseif hg_mode == "http_200_struct_wrong_error_types" then
+        rv_hg = struct("status", "error", "code", "401", "message", ["err1", "err2"]);
+        hc_hg = 200;
     else
         rv_hg = strcat(mgetl(mda_adapter_dir() + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
         hc_hg = 200;
@@ -709,6 +729,10 @@ reg_cases = ["http_400_json", "HTTP 400", "values", "HTTP 400 JSON error preserv
              "http_200_bad_json", "JSON error", "values", "HTTP 200 malformed JSON reports parse failure cleanly"; ..
              "http_200_no_values", "values", "HTTP 401", "HTTP 200 JSON missing values reports missing values error"; ..
              "http_500_trunc_key", "HTTP 500", "TD_UNIT", "HTTP 500 redacts key before 200-char truncation (no partial key leak)"; ..
+             "http_503_struct_err_empty", "HTTP 503", "Unknown field", "HTTP 503 error struct without message fails safely without field error"; ..
+             "http_200_struct_err_no_msg", "HTTP 403", "Unknown field", "HTTP 200 status:error struct without message maps cleanly to HTTP 403"; ..
+             "http_502_struct_wrong_types", "HTTP 502", "values", "HTTP 502 struct with wrongly typed message/error fails safely"; ..
+             "http_200_struct_wrong_error_types", "HTTP 401", "Unknown field", "HTTP 200 error struct with string code and array message fails cleanly"; ..
              "timeout_err", "network error", "values", "Timeout failure raises sanitized Market data network error"];
 
 for ri = 1:size(reg_cases, 1)
@@ -740,6 +764,18 @@ hg_mode = "http_200_struct_ok";
 d_reg_st = mda_fetch_market_data("REG_CACHE_OK", "NSE", 120, %t, cfg_reg);
 assert_true(d_reg_st.n == 65 & d_reg_st.source_mode == "LIVE_MARKET" & isfile(reg_ok_cache_p), ..
             "HTTP 200 pre-decoded struct fetch succeeds cleanly without type errors");
+if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
+
+hg_mode = "http_200_struct_no_status";
+d_reg_nost = mda_fetch_market_data("REG_CACHE_OK", "NSE", 120, %t, cfg_reg);
+assert_true(d_reg_nost.n == 65 & d_reg_nost.source_mode == "LIVE_MARKET" & isfile(reg_ok_cache_p), ..
+            "HTTP 200 valid struct without status field parses and caches cleanly");
+if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
+
+hg_mode = "http_200_wrong_status_and_meta";
+d_reg_badmeta = mda_fetch_market_data("REG_CACHE_OK", "NSE", 120, %t, cfg_reg);
+assert_true(d_reg_badmeta.n == 65 & d_reg_badmeta.symbol == "REG_CACHE_OK", ..
+            "HTTP 200 valid struct with non-string status and non-struct meta falls back safely");
 if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
 
 clear http_get;

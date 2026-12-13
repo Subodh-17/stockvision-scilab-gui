@@ -48,7 +48,7 @@ def check_header_auth_and_no_live_secrets() -> list[str]:
 
     # Detect URL query-string credential construction across non-test Scilab scripts (case-insensitive).
     url_cred_re = re.compile(
-        r'"[^"\r\n]*?[?&](?:apikey|api_key|key)=',
+        r'[' + "'" + r'"][^' + "'" + r'"\r\n]*?[?&](?:apikey|api_key|key)=',
         re.I,
     )
     test_excludes = {
@@ -86,14 +86,15 @@ def check_header_auth_and_no_live_secrets() -> list[str]:
         r"(apikey=|api_key=|api\.twelvedata\.com|generativelanguage\.googleapis\.com|authorization\s*:)",
         re.I,
     )
-    scan_files: list[Path] = []
-    for scan_dir in (APP_DIR, REPO_ROOT / "06_Sample_Outputs", REPO_ROOT / "config"):
-        for f in sorted(scan_dir.rglob("*")):
-            if f.is_file() and f.suffix.lower() in {".sce", ".sci", ".csv", ".txt", ".json", ".example"}:
-                scan_files.append(f)
-    for root_doc in (REPO_ROOT / "README.md", REPO_ROOT / "CURRENT_STATUS.md"):
-        if root_doc.is_file():
-            scan_files.append(root_doc)
+    scan_exts = {".sce", ".sci", ".py", ".yml", ".yaml", ".md", ".csv", ".txt", ".json", ".example", ".sh", ".ps1"}
+    skip_dirs = {".git", "cache", "ci_logs", "__pycache__"}
+    scan_files: list[Path] = [
+        f
+        for f in sorted(REPO_ROOT.rglob("*"))
+        if f.is_file()
+        and not (skip_dirs & set(f.relative_to(REPO_ROOT).parts))
+        and f.suffix.lower() in scan_exts
+    ]
 
     for f in scan_files:
         txt = f.read_text(encoding="utf-8", errors="replace")

@@ -593,8 +593,8 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
         error("Market data error: response is not a valid structured object.");
     end
 
-    // Check for provider error payload
-    if isfield(res, "status") & typeof(res.status) == "string" & size(res.status, "*") == 1 then
+    // Check for provider error payload (explicit && short-circuit guards)
+    if isfield(res, "status") && typeof(res.status) == "string" && size(res.status, "*") == 1 then
         if convstr(stripblanks(res.status), "l") == "error" then
             code_num = 0;
             if isfield(res, "code") then
@@ -602,7 +602,7 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
                 if ~isnan(c_val) then code_num = round(c_val); end
             end
             msg_str = "Unknown provider error.";
-            if isfield(res, "message") & typeof(res.message) == "string" & size(res.message, "*") == 1 then
+            if isfield(res, "message") && typeof(res.message) == "string" && size(res.message, "*") == 1 then
                 msg_str = res.message;
             end
             mda_raise_provider_http_error(code_num, msg_str, requested_symbol, requested_exchange, "");
@@ -629,11 +629,11 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
     meta_exchange = requested_exchange;
     meta_timezone = "UTC";
     meta_currency = "USD";
-    if isfield(res, "meta") then
-        if isfield(res.meta, "symbol") then meta_symbol = res.meta.symbol; end
-        if isfield(res.meta, "exchange") then meta_exchange = res.meta.exchange; end
-        if isfield(res.meta, "exchange_timezone") then meta_timezone = res.meta.exchange_timezone; end
-        if isfield(res.meta, "currency") then meta_currency = res.meta.currency; end
+    if isfield(res, "meta") && typeof(res.meta) == "st" then
+        if isfield(res.meta, "symbol") && typeof(res.meta.symbol) == "string" && size(res.meta.symbol, "*") == 1 then meta_symbol = res.meta.symbol; end
+        if isfield(res.meta, "exchange") && typeof(res.meta.exchange) == "string" && size(res.meta.exchange, "*") == 1 then meta_exchange = res.meta.exchange; end
+        if isfield(res.meta, "exchange_timezone") && typeof(res.meta.exchange_timezone) == "string" && size(res.meta.exchange_timezone, "*") == 1 then meta_timezone = res.meta.exchange_timezone; end
+        if isfield(res.meta, "currency") && typeof(res.meta.currency) == "string" && size(res.meta.currency, "*") == 1 then meta_currency = res.meta.currency; end
     end
 
     // Preallocate storage (raw count)
@@ -888,15 +888,25 @@ function http_code = mda_normalize_http_code(http_code_num)
 endfunction
 
 
+function msg = mda_extract_struct_error_msg(st_obj)
+    // Safely extracts a scalar error message string from a decoded error struct.
+    msg = "";
+    if typeof(st_obj) <> "st" then return; end
+    if isfield(st_obj, "message") && typeof(st_obj.message) == "string" && size(st_obj.message, "*") == 1 then
+        msg = stripblanks(st_obj.message);
+    elseif isfield(st_obj, "error") && typeof(st_obj.error) == "st" && isfield(st_obj.error, "message") && typeof(st_obj.error.message) == "string" && size(st_obj.error.message, "*") == 1 then
+        msg = stripblanks(st_obj.error.message);
+    elseif isfield(st_obj, "error") && typeof(st_obj.error) == "string" && size(st_obj.error, "*") == 1 then
+        msg = stripblanks(st_obj.error);
+    end
+endfunction
+
+
 function detail = mda_extract_http_error_detail(raw_res, api_key)
     // Extracts a concise, credential-sanitized summary from non-200 HTTP responses.
     detail = "";
     if typeof(raw_res) == "st" then
-        if isfield(raw_res, "message") & typeof(raw_res.message) == "string" & size(raw_res.message, "*") == 1 then
-            detail = stripblanks(raw_res.message);
-        elseif isfield(raw_res, "error") & typeof(raw_res.error) == "st" & isfield(raw_res.error, "message") & typeof(raw_res.error.message) == "string" & size(raw_res.error.message, "*") == 1 then
-            detail = stripblanks(raw_res.error.message);
-        end
+        detail = mda_extract_struct_error_msg(raw_res);
     elseif typeof(raw_res) == "string" then
         txt = stripblanks(strsubst(strsubst(strcat(raw_res, " "), ascii(13), " "), ascii(10), " "));
         if txt == "" then
@@ -904,13 +914,7 @@ function detail = mda_extract_http_error_detail(raw_res, api_key)
         elseif part(txt, 1) == "{" then
             try
                 parsed_err = fromJSON(txt);
-                if typeof(parsed_err) == "st" then
-                    if isfield(parsed_err, "message") & typeof(parsed_err.message) == "string" & size(parsed_err.message, "*") == 1 then
-                        detail = stripblanks(parsed_err.message);
-                    elseif isfield(parsed_err, "error") & typeof(parsed_err.error) == "st" & isfield(parsed_err.error, "message") & typeof(parsed_err.error.message) == "string" & size(parsed_err.error.message, "*") == 1 then
-                        detail = stripblanks(parsed_err.error.message);
-                    end
-                end
+                detail = mda_extract_struct_error_msg(parsed_err);
             catch
             end
             if detail == "" then detail = txt; end
@@ -919,7 +923,7 @@ function detail = mda_extract_http_error_detail(raw_res, api_key)
         else
             detail = txt;
         end
-    elseif typeof(raw_res) == "constant" & isempty(raw_res) then
+    elseif typeof(raw_res) == "constant" && isempty(raw_res) then
         detail = "Empty response body.";
     end
     detail = stripblanks(strsubst(strsubst(detail, ascii(13), " "), ascii(10), " "));
