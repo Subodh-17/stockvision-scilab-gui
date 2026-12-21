@@ -593,26 +593,19 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
         error("Market data error: response is not a valid structured object.");
     end
 
-    // Check for provider error payload
-    if isfield(res, "status") then
-        if convstr(res.status, "l") == "error" then
+    // Check for provider error payload (explicit && short-circuit guards)
+    if isfield(res, "status") && typeof(res.status) == "string" && size(res.status, "*") == 1 then
+        if convstr(stripblanks(res.status), "l") == "error" then
             code_num = 0;
-            if isfield(res, "code") then code_num = res.code; end
-            msg_str = "Unknown provider error.";
-            if isfield(res, "message") then msg_str = res.message; end
-
-            if code_num == 429 then
-                error("Market data rate limit (HTTP 429): " + msg_str + ..
-                      " Twelve Data free tier allows 8 API credits/min. Please wait 60s or select an offline synthetic dataset.");
-            elseif code_num == 404 | code_num == 400 then
-                error("Market data symbol error (HTTP " + string(code_num) + "): " + msg_str + ..
-                      " Check ticker symbol [" + requested_symbol + "] and exchange [" + requested_exchange + "].");
-            elseif code_num == 401 | code_num == 403 then
-                error("Market data authentication error (HTTP " + string(code_num) + "): " + msg_str + ..
-                      " Please configure your free API key in config/market_data_config.json or environment variable TWELVE_DATA_API_KEY.");
-            else
-                error("Market data error (HTTP " + string(code_num) + "): " + msg_str);
+            if isfield(res, "code") then
+                c_val = mda_to_double(res.code);
+                if ~isnan(c_val) then code_num = round(c_val); end
             end
+            msg_str = "Unknown provider error.";
+            if isfield(res, "message") && typeof(res.message) == "string" && size(res.message, "*") == 1 then
+                msg_str = res.message;
+            end
+            mda_raise_provider_http_error(code_num, msg_str, requested_symbol, requested_exchange, "");
         end
     end
 
@@ -636,11 +629,11 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
     meta_exchange = requested_exchange;
     meta_timezone = "UTC";
     meta_currency = "USD";
-    if isfield(res, "meta") then
-        if isfield(res.meta, "symbol") then meta_symbol = res.meta.symbol; end
-        if isfield(res.meta, "exchange") then meta_exchange = res.meta.exchange; end
-        if isfield(res.meta, "exchange_timezone") then meta_timezone = res.meta.exchange_timezone; end
-        if isfield(res.meta, "currency") then meta_currency = res.meta.currency; end
+    if isfield(res, "meta") && typeof(res.meta) == "st" then
+        if isfield(res.meta, "symbol") && typeof(res.meta.symbol) == "string" && size(res.meta.symbol, "*") == 1 then meta_symbol = res.meta.symbol; end
+        if isfield(res.meta, "exchange") && typeof(res.meta.exchange) == "string" && size(res.meta.exchange, "*") == 1 then meta_exchange = res.meta.exchange; end
+        if isfield(res.meta, "exchange_timezone") && typeof(res.meta.exchange_timezone) == "string" && size(res.meta.exchange_timezone, "*") == 1 then meta_timezone = res.meta.exchange_timezone; end
+        if isfield(res.meta, "currency") && typeof(res.meta.currency) == "string" && size(res.meta.currency, "*") == 1 then meta_currency = res.meta.currency; end
     end
 
     // Preallocate storage (raw count)
@@ -841,6 +834,141 @@ endfunction
 // 6. Primary Fetch API
 // ---------------------------------------------------------------------------
 
+function [base_u, url_err] = mda_validate_base_url(raw_url)
+    // Enforces trusted HTTPS Twelve Data origin before constructing network requests.
+    base_u = "";
+    url_err = "";
+    if typeof(raw_url) <> "string" | size(raw_url, "*") <> 1 then
+        url_err = "Invalid market data base URL (expected scalar string).";
+        return;
+    end
+    u = stripblanks(raw_url);
+    while length(u) > 0 & part(u, length(u)) == "/"
+        u = part(u, 1:length(u)-1);
+    end
+    if u == "" then
+        url_err = "Invalid market data base URL (cannot be empty).";
+        return;
+    end
+    uc = asciimat(u);
+    if or(uc <= 32) | or(uc == 127) | strindex(u, "?") <> [] | strindex(u, "#") <> [] | strindex(u, "@") <> [] then
+        url_err = "Invalid characters in market data base URL.";
+        return;
+    end
+    ul = convstr(u, "l");
+    if ul <> "https://api.twelvedata.com" then
+        url_err = "Untrusted market data base URL (only https://api.twelvedata.com is allowed).";
+        return;
+    end
+    base_u = u;
+endfunction
+
+
+function [resp_val, http_code] = mda_http_get(request_url, headers_vec)
+    // Executes in-process HTTPS GET via Scilab's native libcurl gateway.
+    // Keeps Twelve Data API credentials in HTTP headers rather than query strings.
+    if exists("http_get") == 0 then
+        error("Native Scilab http_get transport is unavailable in this runtime.");
+    end
+    [resp_val, http_code] = http_get(request_url, headers=headers_vec, timeout=15, follow=%f, verbose=%f);
+endfunction
+
+
+function http_code = mda_normalize_http_code(http_code_num)
+    // Normalizes numeric or scalar string HTTP status code to integer; %nan if invalid.
+    http_code = %nan;
+    if typeof(http_code_num) == "constant" & size(http_code_num, "*") == 1 then
+        if ~isnan(http_code_num) & ~isinf(http_code_num) then
+            http_code = round(http_code_num);
+        end
+    elseif typeof(http_code_num) == "string" & size(http_code_num, "*") == 1 then
+        v = mda_to_double(http_code_num);
+        if ~isnan(v) then http_code = round(v); end
+    end
+endfunction
+
+
+function msg = mda_extract_struct_error_msg(st_obj)
+    // Safely extracts a scalar error message string from a decoded error struct.
+    msg = "";
+    if typeof(st_obj) <> "st" then return; end
+    if isfield(st_obj, "message") && typeof(st_obj.message) == "string" && size(st_obj.message, "*") == 1 then
+        msg = stripblanks(st_obj.message);
+    elseif isfield(st_obj, "error") && typeof(st_obj.error) == "st" && isfield(st_obj.error, "message") && typeof(st_obj.error.message) == "string" && size(st_obj.error.message, "*") == 1 then
+        msg = stripblanks(st_obj.error.message);
+    elseif isfield(st_obj, "error") && typeof(st_obj.error) == "string" && size(st_obj.error, "*") == 1 then
+        msg = stripblanks(st_obj.error);
+    end
+endfunction
+
+
+function detail = mda_extract_http_error_detail(raw_res, api_key)
+    // Extracts a concise, credential-sanitized summary from non-200 HTTP responses.
+    detail = "";
+    if typeof(raw_res) == "st" then
+        detail = mda_extract_struct_error_msg(raw_res);
+    elseif typeof(raw_res) == "string" then
+        txt = stripblanks(strsubst(strsubst(strcat(raw_res, " "), ascii(13), " "), ascii(10), " "));
+        if txt == "" then
+            detail = "Empty response body.";
+        elseif part(txt, 1) == "{" then
+            try
+                parsed_err = fromJSON(txt);
+                detail = mda_extract_struct_error_msg(parsed_err);
+            catch
+            end
+            if detail == "" then detail = txt; end
+        elseif part(txt, 1) == "<" | strindex(convstr(txt, "l"), "<html") <> [] then
+            detail = "Upstream returned an HTML error response.";
+        else
+            detail = txt;
+        end
+    elseif typeof(raw_res) == "constant" && isempty(raw_res) then
+        detail = "Empty response body.";
+    end
+    detail = stripblanks(strsubst(strsubst(detail, ascii(13), " "), ascii(10), " "));
+    if detail == "" then detail = "Provider returned no error details."; end
+    detail = mda_sanitize_error(detail, api_key);
+    if length(detail) > 200 then detail = part(detail, 1:197) + "..."; end
+endfunction
+
+
+function mda_raise_provider_http_error(code_num, detail_msg, requested_symbol, requested_exchange, api_key)
+    // Raises a standardized, sanitized HTTP/provider exception without leaking credentials.
+    safe_detail = mda_sanitize_error(detail_msg, api_key);
+    safe_sym = mda_sanitize_error(requested_symbol, api_key);
+    safe_exch = mda_sanitize_error(requested_exchange, api_key);
+    if isnan(code_num) then
+        code_str = "unknown";
+    else
+        code_str = string(code_num);
+    end
+
+    if ~isnan(code_num) & code_num == 429 then
+        out_msg = "Market data rate limit (HTTP 429): " + safe_detail + ..
+                  " Twelve Data free tier allows 8 API credits/min. Please wait 60s or select an offline synthetic dataset.";
+    elseif ~isnan(code_num) & (code_num == 404 | code_num == 400) then
+        out_msg = "Market data symbol error (HTTP " + code_str + "): " + safe_detail + ..
+                  " Check ticker symbol [" + safe_sym + "] and exchange [" + safe_exch + "].";
+    elseif ~isnan(code_num) & (code_num == 401 | code_num == 403) then
+        out_msg = "Market data authentication error (HTTP " + code_str + "): " + safe_detail + ..
+                  " Please configure your free API key in config/market_data_config.json or environment variable TWELVE_DATA_API_KEY.";
+    elseif ~isnan(code_num) & code_num >= 500 & code_num < 600 then
+        out_msg = "Market data server error (HTTP " + code_str + "): " + safe_detail + ..
+                  " Upstream provider is temporarily unavailable.";
+    else
+        out_msg = "Market data error (HTTP " + code_str + "): " + safe_detail;
+    end
+    if typeof(api_key) == "string" then
+        kt = mda_trim_key_edges(api_key);
+        if length(kt) >= 4 & kt <> "demo" then
+            out_msg = strsubst(out_msg, kt, "***MASKED_API_KEY***");
+        end
+    end
+    error(out_msg);
+endfunction
+
+
 function data = mda_fetch_market_data(symbol, exchange, outputsize, force_refresh, config_override)
     // Primary entry point for acquiring real market data.
     // Handles config loading, local caching, HTTP network fetch, and normalization.
@@ -900,34 +1028,65 @@ function data = mda_fetch_market_data(symbol, exchange, outputsize, force_refres
     end
     cfg.api_key = fk_clean;
 
-    // Build URL
-    url = cfg.base_url + "/time_series?symbol=" + symbol + "&interval=1day&outputsize=" + ..
-          string(outputsize) + "&apikey=" + cfg.api_key;
+    // Validate base URL before transmitting any credential header
+    [base_u, base_err] = mda_validate_base_url(cfg.base_url);
+    if base_err <> "" then
+        error("Market data configuration error: " + base_err);
+    end
+
+    // Build URL without exposing API credentials in query parameters
+    url = base_u + "/time_series?symbol=" + symbol + "&interval=1day&outputsize=" + string(outputsize);
     if exchange <> "" & exchange <> "AUTO" then
         url = url + "&exchange=" + exchange;
     end
+    headers_vec = ["Authorization: apikey " + cfg.api_key];
 
-    // Perform HTTP request
+    // Perform HTTP request with header authentication
+    raw_res = [];
+    http_code_num = -1;
     try
-        raw_res = http_get(url);
+        [raw_res, http_code_num] = mda_http_get(url, headers_vec);
     catch
         net_err = mda_sanitize_error(lasterror(), cfg.api_key);
         error("Market data network error: Unable to reach Twelve Data API (" + net_err + ")." + ..
               ascii(10) + "Please check your internet connection or use bundled offline synthetic datasets.");
     end
 
+    // Enforce HTTP 200 status before normal JSON parsing or market-data caching
+    http_code = mda_normalize_http_code(http_code_num);
+    if isnan(http_code) | http_code <> 200 then
+        detail = mda_extract_http_error_detail(raw_res, cfg.api_key);
+        mda_raise_provider_http_error(http_code, detail, symbol, exchange, cfg.api_key);
+    end
+
+    // Reject empty HTTP 200 bodies explicitly before JSON parsing (type-safe for struct returns)
+    is_empty_body = %f;
+    if typeof(raw_res) == "constant" then
+        is_empty_body = isempty(raw_res);
+    elseif typeof(raw_res) == "string" then
+        is_empty_body = (stripblanks(strsubst(strsubst(strcat(raw_res, ""), ascii(13), " "), ascii(10), " ")) == "");
+    end
+    if is_empty_body then
+        error("Market data response error (HTTP 200): Provider returned an empty response body.");
+    end
+
     // If http_get returned string rather than struct, parse it
     if typeof(raw_res) == "string" then
         try
-            raw_res = fromJSON(raw_res);
+            raw_res = fromJSON(strcat(raw_res, ""));
         catch
             parse_err = mda_sanitize_error(lasterror(), cfg.api_key);
             error("Market data JSON error: Failed to parse provider response payload (" + parse_err + ").");
         end
     end
 
-    // Parse, validate, normalize
-    data = mda_parse_timeseries_response(raw_res, symbol, exchange, %f);
+    // Parse, validate, normalize (re-sanitize errors against raw API key leakage)
+    try
+        data = mda_parse_timeseries_response(raw_res, symbol, exchange, %f);
+    catch
+        resp_err = mda_sanitize_error(lasterror(), cfg.api_key);
+        error(resp_err);
+    end
 
     // Save to cache on success
     if cfg.cache_enabled then
