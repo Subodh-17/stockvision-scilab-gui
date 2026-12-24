@@ -1269,6 +1269,17 @@ cmp_h.M(b_h, 1) = 1.9;
 txt_h = strcat(format_analytical_interpretation(cmp_h, rp_h.analysis, rp_h.dq, []), " ");
 check(strindex(txt_h, "outperformed the naive baseline on test RMSE by +5.00%") <> [], "interpretation: lower RMSE is reported as outperforming");
 
+// 21h2. F-7/F-9: directional accuracy wording includes sample-size & no-significance-test caveats
+cmp_sm = cmp_h;
+cmp_sm.M(b_h, 5) = 62.0;
+rp_sm = rp_h; cmp_sm.results(1).n_test = 15;
+txt_sm = strcat(format_analytical_interpretation(cmp_sm, rp_sm.analysis, rp_sm.dq, []), " ");
+check(strindex(txt_sm, "small sample; not statistically conclusive") <> [], "interpretation: >55% dir acc on <30 rows warns small sample");
+cmp_md = cmp_h; cmp_md.M(b_h, 5) = 52.0;
+txt_md = strcat(format_analytical_interpretation(cmp_md, rp_h.analysis, rp_h.dq, []), " ");
+check(strindex(txt_md, "no formal significance test was run") <> [] & strindex(txt_md, "indistinguishable") == [], ..
+      "interpretation: 48-55% dir acc avoids claiming formal statistical equivalence");
+
 // 21i. Ridge effective degrees of freedom, leverage term, and prediction interval match exact analytical formula
 feat_ri = build_ridge_features(real_data);
 ri_m = fit_ridge_regression(feat_ri, 0.8, 1.0);

@@ -295,12 +295,15 @@ function [rv_g, hc_g] = ee_http_post_json(u_g, h_g, b_g, t_g)
     hc_g = 403;
 endfunction
 
+show_info_tab("ai");
 set(gui.ai_mode_popup, "value", 2); on_ai_mode_changed();
+ck(g_host_cnt == 0 & g_post_cnt == 0, "F-7 GUI privacy: switching to AI mode on AI tab makes 0 HTTP/host calls");
 on_run_analysis(); on_compare(); on_walk_forward(); on_run_backtest();
 set(gui.ed_buy, "string", "0.6"); on_strategy_changed();
 set(gui.ed_buy, "string", "0.5");
 show_info_tab("ai"); show_info_tab("dq");
 ck(g_host_cnt == 0 & g_post_cnt == 0, "F-2 GUI isolation: ordinary actions in AI mode make 0 host and 0 HTTP calls");
+ck(isfield(gui, "key_eq"), "F-7 GUI equity chart: uses header key strip above the plot");
 
 on_explain();
 f_tmp1 = TMPDIR + filesep() + "sv_ai_req.json";

@@ -2032,7 +2032,7 @@ function lines = format_model_results(r, naive_r, sig, validated)
     elseif r.model_type == "NAIVE" then
         lines = [lines; "Baseline band:   [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (random walk +/-1.96 s_e)"];
     elseif r.model_type == "RIDGE" then
-        lines = [lines; "Forecast 95% PI:  [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (L2-regularized leverage-adj)"];
+        lines = [lines; "Forecast 95% PI:  [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (L2 leverage-adj)"];
     else
         lines = [lines; "Forecast 95% PI:  [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (leverage-adjusted)"];
     end
@@ -2326,7 +2326,7 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
         end
     elseif best_dir >= 48.0 & best_dir <= 55.0 then
         lines = [lines; "   Directional accuracy: " + fmt_pct(best_dir, 1) + " (marginal, near 50% coin flip)."; ..
-                 "   Sign predictions are statistically indistinguishable from random chance."];
+                 "   Near 50% baseline; no formal significance test was run."];
     else
         lines = [lines; "   Directional accuracy: " + fmt_pct(best_dir, 1) + " (poor, below 50% coin flip)."; ..
                  "   Model exhibits persistent sign lag/whipsaw on out-of-sample data."];

@@ -258,6 +258,46 @@ function clean_msg = ee_sanitize_error(err_raw, api_key)
 endfunction
 
 
+function clean_line = ee_sanitize_reply(reply_raw, api_key)
+    // Masks only the actual API key (and explicit auth headers) in a successful AI reply,
+    // preserving ordinary prose (e.g. "monkey=3") and leading indentation.
+    if typeof(reply_raw) <> "string" then
+        clean_line = string(reply_raw);
+    else
+        clean_line = strcat(reply_raw, " ");
+    end
+    try
+        clean_line = strsubst(clean_line, "/[xX]-[gG][oO][oO][gG]-[aA][pP][iI]-[kK][eE][yY]\s*[:=]\s*[^\r\n,;""''\}\]]+/", "x-goog-api-key: ***MASKED***", "r");
+        clean_line = strsubst(clean_line, "/[aA][uU][tT][hH][oO][rR][iI][zZ][aA][tT][iI][oO][n]\s*[:=]\s*[^\r\n,;""''\}\]]+/", "Authorization: ***MASKED***", "r");
+    catch
+    end
+    if argn(2) >= 2 & typeof(api_key) == "string" & size(api_key, "*") == 1 then
+        key_trimmed = stripblanks(api_key);
+        klen = length(key_trimmed);
+        if klen >= 4 & convstr(key_trimmed, "l") <> "demo" then
+            if klen >= 6 then
+                clean_line = ee_mask_ci(clean_line, key_trimmed);
+            else
+                clean_line = strsubst(clean_line, key_trimmed, "***MASKED_API_KEY***");
+            end
+            if strindex(key_trimmed, "/") <> [] then
+                clean_line = strsubst(clean_line, strsubst(key_trimmed, "/", "\/"), "***MASKED_API_KEY***");
+            end
+            enc_key = strsubst(strsubst(strsubst(strsubst(strsubst(key_trimmed, "%", "%25"), "+", "%2B"), "/", "%2F"), "=", "%3D"), "-", "%2D");
+            if enc_key <> key_trimmed then
+                clean_line = ee_mask_ci(clean_line, enc_key);
+            end
+            if klen >= 8 then
+                for flen = min(klen - 1, 64):-1:8
+                    clean_line = ee_mask_ci(clean_line, part(key_trimmed, 1:flen));
+                    clean_line = ee_mask_ci(clean_line, part(key_trimmed, klen-flen+1:klen));
+                end
+            end
+        end
+    end
+endfunction
+
+
 // ---------------------------------------------------------------------------
 // 3. Structured Quantitative Snapshot Builder
 // ---------------------------------------------------------------------------
@@ -292,8 +332,18 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
     // 1. Asset & Provenance Metadata
     snap.has_data = (typeof(data) == "st" && isfield(data, "close") && size(data.close, "*") > 0);
     if snap.has_data then
-        if isfield(data, "symbol") then snap.symbol = data.symbol; else snap.symbol = "UNKNOWN"; end
-        if isfield(data, "exchange") then snap.exchange = data.exchange; else snap.exchange = "AUTO"; end
+        if isfield(data, "symbol") & stripblanks(string(data.symbol)) <> "" then
+            snap.symbol = data.symbol;
+        elseif isfield(data, "name") & stripblanks(string(data.name)) <> "" then
+            snap.symbol = data.name;
+        else
+            snap.symbol = "Synthetic Benchmark";
+        end
+        if isfield(data, "exchange") & stripblanks(string(data.exchange)) <> "" then
+            snap.exchange = data.exchange;
+        else
+            snap.exchange = "Offline";
+        end
         if isfield(data, "currency") then snap.currency = data.currency; else snap.currency = "USD"; end
         if isfield(data, "provider") then snap.provider = data.provider; else snap.provider = "Synthetic"; end
         if isfield(data, "data_freshness") then snap.freshness = data.data_freshness; else snap.freshness = "Bundled Dataset"; end
@@ -1321,7 +1371,7 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
         raw_lines = strsplit(strsubst(resp_text, ascii(13), ""), ascii(10));
         text_lines = [];
         for li = 1:size(raw_lines, "*")
-            text_lines = [text_lines; ee_sanitize_error(raw_lines(li), api_key_str)];
+            text_lines = [text_lines; ee_sanitize_reply(raw_lines(li), api_key_str)];
         end
         lines = [ ..
             "================================================================================"; ..
