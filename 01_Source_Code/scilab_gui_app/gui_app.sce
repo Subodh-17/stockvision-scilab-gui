@@ -1409,7 +1409,7 @@ function [lb, hd] = mk_list_panel(title, x, y, w, hh)
     hd = mk_head(title, x, y + hh - HEAD_H, w);
     lb = uicontrol(gui.fig, "style", "listbox", "units", "normalized", ..
                    "position", [x y w hh - HEAD_H], "backgroundcolor", [1 1 1], ..
-                   "fontname", "Monospaced", "fontsize", 11);
+                   "fontname", "Monospaced", "fontsize", 9.5);
 endfunction
 
 
@@ -1557,24 +1557,24 @@ gui.tab_ai = uicontrol(gui.fig, "style", "pushbutton", "string", "AI Insights", 
     "position", [0.920 y_tab 0.070 0.024], "fontsize", 10, "fontname", "Segoe UI", "callback", "show_info_tab(""ai"")", ..
     "tooltipstring", "Evidence-grounded forecast explanation, model disagreement & uncertainty intelligence");
 
-// Row B: results + comparison/ranking + comparison chart
-[gui.lb_res, gui.head_res] = mk_list_panel("MODEL RESULTS", RX, 0.344, 0.204, 0.306);
-[gui.lb_cmp, gui.head_cmp] = mk_list_panel("MODEL COMPARISON & RANKING", 0.412, 0.344, 0.288, 0.306);
-[gui.ax_cmp, gui.head_cmpchart] = mk_axes_panel("MODEL COMPARISON CHART", 0.704, 0.344, 0.288, 0.306);
+// Row B: results + comparison/ranking (widened for all 5 models) + comparison chart
+[gui.lb_res, gui.head_res] = mk_list_panel("MODEL RESULTS", RX, 0.344, 0.194, 0.306);
+[gui.lb_cmp, gui.head_cmp] = mk_list_panel("MODEL COMPARISON & RANKING", 0.402, 0.344, 0.326, 0.306);
+[gui.ax_cmp, gui.head_cmpchart] = mk_axes_panel("MODEL COMPARISON CHART", 0.732, 0.344, 0.260, 0.306);
 
 // Backtest summary strip
 gui.strip = uicontrol(gui.fig, "style", "text", "string", "  Backtest summary: not run yet", "units", "normalized", ..
     "position", [RX 0.316 RW 0.024], "backgroundcolor", GUI_STRIP_BG, "foregroundcolor", GUI_STRIP_FG, ..
     "fontsize", 13, "fontweight", "bold", "fontname", "Segoe UI", "horizontalalignment", "left");
 
-// Row C: equity chart + backtest summary + walk-forward
-[gui.ax_eq, gui.head_eq] = mk_axes_panel("BACKTEST: EQUITY CURVE", RX, 0.044, 0.288, 0.268);
-[gui.lb_bt, gui.head_bt] = mk_list_panel("BACKTEST SUMMARY (strategy vs buy & hold)", 0.496, 0.044, 0.204, 0.268);
-[gui.lb_wf, gui.head_wf] = mk_list_panel("WALK-FORWARD VALIDATION", 0.704, 0.044, 0.288, 0.268);
+// Row C: equity chart + backtest summary + walk-forward (widened for all 5 models)
+[gui.ax_eq, gui.head_eq] = mk_axes_panel("BACKTEST: EQUITY CURVE", RX, 0.044, 0.258, 0.268);
+[gui.lb_bt, gui.head_bt] = mk_list_panel("BACKTEST SUMMARY (vs B&H)", 0.466, 0.044, 0.196, 0.268);
+[gui.lb_wf, gui.head_wf] = mk_list_panel("WALK-FORWARD VALIDATION", 0.666, 0.044, 0.326, 0.268);
 
 gui.ph_main = mk_placeholder(RX, 0.656, 0.496, 0.228);
-gui.ph_cmp = mk_placeholder(0.704, 0.344, 0.288, 0.278);
-gui.ph_eq = mk_placeholder(RX, 0.044, 0.288, 0.240);
+gui.ph_cmp = mk_placeholder(0.732, 0.344, 0.260, 0.278);
+gui.ph_eq = mk_placeholder(RX, 0.044, 0.258, 0.240);
 
 // --- status bar -------------------------------------------------------------------
 gui.status = uicontrol(gui.fig, "style", "text", "string", "  Ready.", "units", "normalized", ..
