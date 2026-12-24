@@ -58,7 +58,7 @@ Executed against an isolated copy under `%TEMP%\sv_phase3_rc` (excluding `.git`,
 | `test_forecasting_phase2.sce` | **93 passed, 0 failed** | *(empty via Start-Process)* | Anti-leakage invariants & forecasting metrics |
 | `test_explanation_engine.sce` | **119 passed, 0 failed** | *(empty via Start-Process)* | Gemini endpoint allowlist, traversal block, HTTP 403 zero-leak fallback |
 | `test_gui_workflow.sce` | **84 OK, 0 failure(s)** | *(empty via Start-Process)* | 5-model workflow, offline fallback, Twelve Data header auth |
-| `test_statistical_integrity_phase5.sce` | **54 passed, 0 failed** | *(empty via Start-Process)* | Target alignment, anti-leakage sequencing |
+| `test_statistical_integrity_phase5.sce` | **52 passed, 0 failed, 1 skipped** *(corrected from earlier 54/0 cache-contaminated run)* | *(empty via Start-Process)* | Target alignment, anti-leakage sequencing; real AAPL cache skip confirmed in true clean-room (`P2-6`) |
 | `tools/test_benchmark_nocache.sce` | **91 passed, 0 failed** | *(empty via Start-Process)* | No-cache benchmark & credential-leak probe |
 | `tools/verify_e2e_release.sce` | **52 passed, 0 failed, 2 skipped** | *(empty via Start-Process)* | 2 skips: private/local cached real AAPL data intentionally absent in clean copy |
 | `harness/repro_engine.sce` | **132 pass, 0 fail** | *(empty via Start-Process)* | Includes `values="abc"` and `values=7` guard regressions |

@@ -1611,8 +1611,8 @@ function data = mda_fetch_market_data(symbol, exchange, outputsize, force_refres
         try
             raw_res = fromJSON(raw_res);
         catch
-            parse_err = mda_sanitize_error(lasterror(), cfg.api_key);
-            error("Market data JSON error: Failed to parse provider response payload (" + parse_err + ").");
+            // Do not echo raw parser snippets — non-JSON replies can start with credential fragments.
+            error("Market data JSON error: Failed to parse provider response payload (malformed or non-JSON body).");
         end
     end
 

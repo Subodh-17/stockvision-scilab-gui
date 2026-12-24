@@ -828,6 +828,10 @@ function [rv_td, hc_td] = http_get(url_td, headers, timeout, follow, verbose)
         hc_td = 200;
         rv_td = "   ";
         return;
+    elseif spy_td_mode == "nonjson_key" then
+        hc_td = 200;
+        rv_td = "TDKEY12345_NOT_JSON_BODY";
+        return;
     end
 
     hc_td = spy_td_forced_hc;
@@ -1073,6 +1077,18 @@ assert_true(all_redir_rejected & all_other_non200_rejected & empty_200_caught & 
             "13i. HTTP 30x redirects, non-200 statuses (0/100/203/206/300/304/403/500), and empty 200 reject cleanly without parsing data or caching");
 assert_true(strindex(sig_err, "Market data transport error") <> [] & strindex(sig_err, "Unable to reach Twelve Data API") == [], ..
             "13i2. Transport signature mismatch is separated cleanly from network reachability error");
+
+// 13i3. Non-JSON 200 body beginning with key characters leaks zero characters (P3-5)
+spy_td_forced_hc = 200;
+spy_td_mode = "nonjson_key";
+nj_err = "";
+try
+    mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_13b);
+catch
+    nj_err = strcat(lasterror(), " ");
+end
+assert_true(strindex(nj_err, "TDKEY") == [] & strindex(nj_err, "12345") == [] & strindex(nj_err, "non-JSON") <> [], ..
+            "13i3. Non-JSON HTTP 200 reply beginning with key characters leaks zero characters");
 
 // 13j. Timeout validation & clamping [1, 120]
 spy_td_mode = "ok"; spy_td_forced_hc = 200;

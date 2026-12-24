@@ -377,7 +377,7 @@ function draw_main_chart()
     ax.data_bounds = [vis_lo, ylo; n + 4, yhi];
     ax.tight_limits = "on";
     set_date_ticks(ax, d.dates, vis_lo, n);
-    ax.margins = [0.08, 0.03, 0.04, 0.17];
+    ax.margins = [0.08, 0.03, 0.05, 0.28];
     ax.title.text = r.name + ": actual vs predicted (test window + equal training context)";
     ax.title.font_size = 3;
     ax.font_size = 2;
@@ -406,7 +406,7 @@ function draw_comparison_chart()
     e = gce();
     e.children(2).background = color(43, 108, 176);    // first series: test window (steel blue)
     e.children(1).background = color(221, 107, 32);    // second series: walk-forward (warm amber)
-    ymax = max(max(vals) * 1.25, 1e-6);
+    ymax = max(max(vals) * 1.55, 1e-6);
     ax.data_bounds = [0.4, 0; nm + 0.6, ymax];
     ax.tight_limits = "on";
     ax.font_size = 2;
@@ -417,7 +417,7 @@ function draw_comparison_chart()
         xstring(i + 0.03, vals(i, 2) + ymax * 0.015, msprintf("%.2f", vals(i, 2)));
         t = gce(); t.font_size = 2;
     end
-    ax.margins = [0.12, 0.06, 0.04, 0.17];
+    ax.margins = [0.12, 0.06, 0.04, 0.19];
     ax.title.text = "RMSE by model (lower is better)"; ax.title.font_size = 3;
     lg = legend(["Test window", "Walk-forward mean"], "in_upper_left"); lg.font_size = 2;
     ax.y_label.text = "RMSE"; ax.x_label.text = "";
@@ -453,18 +453,21 @@ function draw_equity_chart()
         e.children(1).mark_size = 8; labels = [labels, "SELL executed"];
     end
     allv = [bt.strategy_value; bt.buyhold_value];
-    pad = 0.08 * (max(allv) - min(allv) + 1e-9);
-    ax.data_bounds = [1, min(allv) - pad; n, max(allv) + pad];
+    span = max(allv) - min(allv) + 1e-9;
+    ax.data_bounds = [1, min(allv) - 0.08 * span; n, max(allv) + 0.36 * span];
     ax.tight_limits = "on";
     ax.font_size = 2;
-    set_date_ticks(ax, d.dates(r.test_idx), 1, n);
-    ax.title.text = "Portfolio value on the test window (same period for both)"; ax.title.font_size = 3;
+    eq_idx = unique(round(linspace(1, n, 4)));
+    eq_idx = eq_idx(eq_idx >= 1 & eq_idx <= size(d.dates(r.test_idx), 1));
+    eq_dates = d.dates(r.test_idx);
+    ax.x_ticks = tlist(["ticks", "locations", "labels"], eq_idx(:), part(eq_dates(eq_idx), 3:10));
+    ax.title.text = "Portfolio value on the test window (same period)"; ax.title.font_size = 3;
     cur_unit = "USD";
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
     ax.y_label.text = "Value (" + cur_unit + ")"; ax.x_label.text = "";
     ax.y_label.font_size = 2;
-    lg = legend(labels, "in_lower_right"); lg.font_size = 2;
-    ax.margins = [0.17, 0.06, 0.04, 0.17];
+    lg = legend(labels, "in_upper_left"); lg.font_size = 2;
+    ax.margins = [0.17, 0.06, 0.05, 0.20];
 endfunction
 
 
@@ -941,7 +944,15 @@ function on_model_changed()
         matches = find(app_state.cmp.keys == app_state.model_type);
         if ~isempty(matches) then
             [ok, p, msg] = read_params();
-            if ~ok then p = struct("buy", 0.5, "sell", -0.5); end
+            if ~ok then
+                app_state.analysis = [];
+                app_state.signal = [];
+                app_state.bt = [];
+                app_state.ai_explanation = [];
+                refresh_all();
+                set_status("Invalid strategy parameter: " + msg, "error");
+                return;
+            end
             app_state.analysis = app_state.cmp.results(matches(1));
             app_state.naive = app_state.cmp.results(1);
             app_state.signal = make_signal(app_state.analysis, p);
@@ -1166,14 +1177,15 @@ function on_ai_mode_changed()
     v = get(gui.ai_mode_popup, "value");
     if v == 2 then
         app_state.ai_mode = "ai";
-        set_status("Explanation mode: AI Assistant (Google Gemini Cloud API / fallback enabled).", "info");
+        app_state.ai_explanation = [];
+        set_status("Explanation mode: AI Assistant (click Explain Forecast to call Gemini API).", "info");
     else
         app_state.ai_mode = "offline";
+        app_state.ai_explanation = [];
         set_status("Explanation mode: Deterministic Offline (zero network / pure Scilab).", "info");
-    end
-    app_state.ai_explanation = [];
-    if app_state.info_tab == "ai" | app_state.info_tab == "insights" then
-        refresh_ai_insights(%t);
+        if app_state.info_tab == "ai" | app_state.info_tab == "insights" then
+            refresh_ai_insights(%f);
+        end
     end
 endfunction
 
@@ -1311,7 +1323,7 @@ function on_about()
         "5-model shared-window suite: Linear Regression, Ridge Regression (L2),"; ..
         "AR(p) time-series, and Holt exponential smoothing vs Naive baseline."; ..
         "Includes expanding-window walk-forward CV and lagged backtest vs buy & hold."; " "; ..
-        "Uncertainty & AI: Exact leverage-adjusted 95% Student-t PIs (LR, AR, Ridge),"; ..
+        "Uncertainty & AI: Approximate leverage-adjusted 95% Student-t PIs (LR, AR, Ridge),"; ..
         "approximate +/-1.96 s_e bands (ES, Naive), Mode A offline quantitative briefing,"; ..
         "and optional Mode B Google Gemini API explanation (header-only auth)."; " "; ..
         "Security: Header-based auth with strict HTTPS host allowlists for Twelve Data"; ..
@@ -1567,24 +1579,24 @@ gui.tab_ai = uicontrol(gui.fig, "style", "pushbutton", "string", "AI Insights", 
     "position", [0.920 y_tab 0.070 0.024], "fontsize", 10, "fontname", "Segoe UI", "callback", "show_info_tab(""ai"")", ..
     "tooltipstring", "Evidence-grounded forecast explanation, model disagreement & uncertainty intelligence");
 
-// Row B: results + comparison/ranking (widened for all 5 models) + comparison chart
-[gui.lb_res, gui.head_res] = mk_list_panel("MODEL RESULTS", RX, 0.344, 0.194, 0.306);
-[gui.lb_cmp, gui.head_cmp] = mk_list_panel("MODEL COMPARISON & RANKING", 0.402, 0.344, 0.326, 0.306);
-[gui.ax_cmp, gui.head_cmpchart] = mk_axes_panel("MODEL COMPARISON CHART", 0.732, 0.344, 0.260, 0.306);
+// Row B: results (widened) + comparison/ranking (all 5 models) + comparison chart
+[gui.lb_res, gui.head_res] = mk_list_panel("MODEL RESULTS", RX, 0.344, 0.228, 0.306);
+[gui.lb_cmp, gui.head_cmp] = mk_list_panel("MODEL COMPARISON & RANKING", 0.436, 0.344, 0.306, 0.306);
+[gui.ax_cmp, gui.head_cmpchart] = mk_axes_panel("MODEL COMPARISON CHART", 0.746, 0.344, 0.246, 0.306);
 
 // Backtest summary strip
 gui.strip = uicontrol(gui.fig, "style", "text", "string", "  Backtest summary: not run yet", "units", "normalized", ..
     "position", [RX 0.316 RW 0.024], "backgroundcolor", GUI_STRIP_BG, "foregroundcolor", GUI_STRIP_FG, ..
     "fontsize", 13, "fontweight", "bold", "fontname", "Segoe UI", "horizontalalignment", "left");
 
-// Row C: equity chart + backtest summary + walk-forward (widened for all 5 models)
-[gui.ax_eq, gui.head_eq] = mk_axes_panel("BACKTEST: EQUITY CURVE", RX, 0.044, 0.258, 0.268);
-[gui.lb_bt, gui.head_bt] = mk_list_panel("BACKTEST SUMMARY (vs B&H)", 0.466, 0.044, 0.196, 0.268);
-[gui.lb_wf, gui.head_wf] = mk_list_panel("WALK-FORWARD VALIDATION", 0.666, 0.044, 0.326, 0.268);
+// Row C: equity chart + backtest summary (widened) + walk-forward (all 5 models)
+[gui.ax_eq, gui.head_eq] = mk_axes_panel("BACKTEST: EQUITY CURVE", RX, 0.044, 0.256, 0.268);
+[gui.lb_bt, gui.head_bt] = mk_list_panel("BACKTEST SUMMARY (vs B&H)", 0.464, 0.044, 0.220, 0.268);
+[gui.lb_wf, gui.head_wf] = mk_list_panel("WALK-FORWARD VALIDATION", 0.688, 0.044, 0.304, 0.268);
 
 gui.ph_main = mk_placeholder(RX, 0.656, 0.496, 0.228);
-gui.ph_cmp = mk_placeholder(0.732, 0.344, 0.260, 0.278);
-gui.ph_eq = mk_placeholder(RX, 0.044, 0.258, 0.240);
+gui.ph_cmp = mk_placeholder(0.746, 0.344, 0.246, 0.278);
+gui.ph_eq = mk_placeholder(RX, 0.044, 0.256, 0.240);
 
 // --- status bar -------------------------------------------------------------------
 gui.status = uicontrol(gui.fig, "style", "text", "string", "  Ready.", "units", "normalized", ..

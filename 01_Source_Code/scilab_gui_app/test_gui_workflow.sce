@@ -262,6 +262,20 @@ ck(has(app_state.cmp) & has(app_state.analysis), ..
    "F-10 GUI: invalid unused strategy field does not block Walk Forward when no analysis exists");
 set(gui.ed_buy, "string", "0.5");
 
+// 6b. P2-7 & P3-6: model switch clears stale backtest & invalid strategy field reports error cleanly
+set(gui.dataset_popup, "value", 1); on_dataset_changed();
+set(gui.model_popup, "value", 1); on_model_changed();
+on_run_analysis(); on_compare(); on_run_backtest();
+ck(has(app_state.bt), "P2-7 setup: backtest populated before model switch");
+set(gui.model_popup, "value", 4); on_model_changed();
+ck(~has(app_state.bt) & has(app_state.cmp) & has(app_state.analysis) & app_state.analysis.model_type == "RIDGE", ..
+   "P2-7 GUI: switching models after comparison clears stale backtest while preserving 5-model cmp");
+set(gui.ed_buy, "string", "abc");
+set(gui.model_popup, "value", 2); on_model_changed();
+ck(strindex(get(gui.status, "string"), "Invalid strategy parameter") <> [] & ~has(app_state.analysis), ..
+   "P3-6 GUI: invalid strategy field on model switch shows validation error instead of silently using defaults");
+set(gui.ed_buy, "string", "0.5");
+
 // 7. F-2 + BUG-08 GUI: Gemini cloud mode triggers zero host/http calls on ordinary actions and zero URL/temp/status leak on Explain
 setenv("STOCKVISION_AI_KEY", "AIzaSy_GUI_ADVERSARIAL_777");
 global g_host_cnt g_post_cnt g_post_url g_post_hdrs;

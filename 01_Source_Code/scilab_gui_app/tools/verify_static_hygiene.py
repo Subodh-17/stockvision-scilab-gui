@@ -5,12 +5,33 @@ for StockVision. Safe to execute in any Python 3 environment without Scilab.
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 APP_DIR = REPO_ROOT / "01_Source_Code" / "scilab_gui_app"
+
+
+def _git_is_ignored(rel_posix: str) -> bool:
+    if not (REPO_ROOT / ".git").exists():
+        return False
+    res = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "check-ignore", "-q", rel_posix],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return res.returncode == 0
+
+
+def _git_is_tracked(rel_posix: str) -> bool:
+    res = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "ls-files", "--error-unmatch", rel_posix],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return res.returncode == 0
 
 
 def check_example_configs() -> list[str]:
@@ -28,9 +49,17 @@ def check_example_configs() -> list[str]:
             errors.append(
                 f"Unexpected api_key in {path.relative_to(REPO_ROOT)}: expected {placeholder!r}"
             )
+    in_git = (REPO_ROOT / ".git").exists()
     for forbidden in ("market_data_config.json", "ai_config.json", ".env"):
-        if (REPO_ROOT / "config" / forbidden).exists() or (REPO_ROOT / forbidden).exists():
-            errors.append(f"Live credential file must never be tracked/present: {forbidden}")
+        for rel in (f"config/{forbidden}", forbidden):
+            if (REPO_ROOT / rel).exists():
+                if in_git:
+                    if _git_is_tracked(rel):
+                        errors.append(f"Live credential file MUST NOT be tracked in git: {rel}")
+                    elif not _git_is_ignored(rel):
+                        errors.append(f"Untracked live credential file is not gitignored: {rel}")
+                else:
+                    errors.append(f"Live credential file must never be present in clean release/copy: {rel}")
     return errors
 
 
@@ -99,6 +128,10 @@ def check_header_auth_and_no_live_secrets() -> list[str]:
     ]
 
     for f in scan_files:
+        rel_posix = f.relative_to(REPO_ROOT).as_posix()
+        # Skip gitignored local secret configs (checked for tracking/ignore status above)
+        if f.name in {"market_data_config.json", "ai_config.json", ".env"} and _git_is_ignored(rel_posix):
+            continue
         txt = f.read_text(encoding="utf-8", errors="replace")
         for label, pat in live_secret_res:
             if pat.search(txt):

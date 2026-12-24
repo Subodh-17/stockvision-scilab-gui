@@ -1269,6 +1269,31 @@ cmp_h.M(b_h, 1) = 1.9;
 txt_h = strcat(format_analytical_interpretation(cmp_h, rp_h.analysis, rp_h.dq, []), " ");
 check(strindex(txt_h, "outperformed the naive baseline on test RMSE by +5.00%") <> [], "interpretation: lower RMSE is reported as outperforming");
 
+// 21i. Ridge effective degrees of freedom, leverage term, and prediction interval match exact analytical formula
+feat_ri = build_ridge_features(real_data);
+ri_m = fit_ridge_regression(feat_ri, 0.8, 1.0);
+n_ri = ri_m.split_idx;
+p_ri = size(feat_ri.X_raw, 2);
+X_ri_raw = feat_ri.X_raw(1:n_ri, :);
+mu_ri = mean(X_ri_raw, "r"); sd_ri = stdev(X_ri_raw, "r"); sd_ri(sd_ri == 0) = 1;
+X_ri_tr = (X_ri_raw - repmat(mu_ri, n_ri, 1)) ./ repmat(sd_ri, n_ri, 1);
+y_ri_tr = feat_ri.y(1:n_ri);
+X_ri_aug = [ones(n_ri, 1), X_ri_tr];
+P_ri = diag([0; ones(p_ri, 1)]);
+H_ri = X_ri_aug * inv(X_ri_aug' * X_ri_aug + 1.0 * P_ri) * X_ri_aug';
+df_ri_exp = n_ri - (2 * trace(H_ri) - trace(H_ri * H_ri));
+s_ri_exp = sqrt(sum((y_ri_tr - X_ri_aug * ri_m.beta).^2) / df_ri_exp);
+xstar_ri = [1, (ri_m.latest_raw - ri_m.mu) ./ ri_m.sigma];
+h_ri_exp = xstar_ri * inv(X_ri_aug' * X_ri_aug + 1.0 * P_ri) * (X_ri_aug' * X_ri_aug) * inv(X_ri_aug' * X_ri_aug + 1.0 * P_ri) * xstar_ri';
+t_ri_exp = student_t_crit(df_ri_exp, 0.05);
+half_ri_exp = t_ri_exp * s_ri_exp * sqrt(1 + h_ri_exp);
+[np_ri, lo_ri, hi_ri] = predict_next_ridge(ri_m);
+half_ri_got = (hi_ri - lo_ri) / 2;
+check(abs(ri_m.df - df_ri_exp) < 1e-8 & df_ri_exp > (n_ri - (p_ri + 1)) + 1e-3, ..
+      "ridge: effective df matches n - 2tr(H) + tr(H^2) and differs from OLS df");
+check(h_ri_exp > 1e-4 & abs(half_ri_got - half_ri_exp) < 1e-8 & abs(half_ri_got - t_ri_exp * s_ri_exp) > 1e-5, ..
+      "ridge: 95% PI half-width includes exact ridge leverage term and differs from h=0");
+
 // ---------------------------------------------------------------------------
 // Test 22: Stability & Data-Integrity Regressions (Audit Sprint)
 // ---------------------------------------------------------------------------

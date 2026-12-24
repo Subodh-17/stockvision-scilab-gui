@@ -699,8 +699,9 @@ endfunction
 
 
 function [next_price, ci_low, ci_high] = predict_next_lr(model)
-    // Tomorrow's close from today's own feature row, with an exact 95% OLS
-    // prediction interval incorporating residual standard error and observation leverage.
+    // Tomorrow's close from today's own feature row, with an approximate 95% OLS
+    // prediction interval (exact only under Gaussian errors with fixed predictors)
+    // incorporating residual standard error and observation leverage.
     latest_scaled = (model.latest_raw - model.mu) ./ model.sigma;
     latest_aug = [1, latest_scaled];
     next_price = latest_aug * model.beta;
@@ -1154,8 +1155,8 @@ endfunction
 
 
 function [next_price, ci_low, ci_high] = predict_next_ridge(model)
-    // Tomorrow's close from today's feature row, with an exact 95% Ridge prediction interval
-    // incorporating residual standard error, regularization shrinkage, and observation leverage.
+    // Tomorrow's close from today's feature row, with an approximate 95% Ridge prediction interval
+    // (incorporating residual standard error, regularization shrinkage, and observation leverage).
     latest_scaled = (model.latest_raw - model.mu) ./ model.sigma;
     latest_aug = [1, latest_scaled];
     next_price = latest_aug * model.beta;
@@ -2318,8 +2319,11 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
     if isnan(best_dir) then
         lines = [lines; "   Directional accuracy: Not applicable (zero move variance)."];
     elseif best_dir > 55.0 then
-        lines = [lines; "   Directional accuracy: " + fmt_pct(best_dir, 1) + " (favorable, above 50% chance)."; ..
-                 "   Indicates non-trivial sign predictive capability on non-flat days."];
+        if n_test < 30 then
+            lines = [lines; "   Directional accuracy: " + fmt_pct(best_dir, 1) + " on only " + string(n_test) + " test days (small sample; not statistically conclusive)."];
+        else
+            lines = [lines; "   Directional accuracy: " + fmt_pct(best_dir, 1) + " on " + string(n_test) + " test days (above 50%; no formal significance test run)."];
+        end
     elseif best_dir >= 48.0 & best_dir <= 55.0 then
         lines = [lines; "   Directional accuracy: " + fmt_pct(best_dir, 1) + " (marginal, near 50% coin flip)."; ..
                  "   Sign predictions are statistically indistinguishable from random chance."];
@@ -2445,7 +2449,7 @@ function lines = model_info_text(model_type, ar_lookback, es_alpha, es_beta)
             "Mathematical advantages over OLS:"; ..
             "  - Regularization penalty eliminates multicollinearity breakdowns"; ..
             "  - Shrinks coefficient variance, stabilizing out-of-sample predictions"; ..
-            "  - Generates exact leverage-adjusted 95% prediction intervals using"; ..
+            "  - Generates approximate leverage-adjusted 95% prediction intervals using"; ..
             "    effective degrees of freedom: df_eff = n - Tr(2H - H*H'')"; " "; ..
             "Limitations:"; ..
             "  - Linear combination in feature space; does not capture jump diffusions"; ..

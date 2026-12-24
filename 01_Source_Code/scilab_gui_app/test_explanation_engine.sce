@@ -136,7 +136,7 @@ assert_true(snap_cmp.spread_pct > 0, "Percentage spread across model forecasts i
 assert_true(snap_cmp.max_forecast >= snap_cmp.min_forecast, "Max forecast >= Min forecast");
 assert_equal(snap_cmp.min_forecast, min(snap_cmp.cmp_forecasts), "Min forecast matches vector minimum");
 assert_equal(snap_cmp.max_forecast, max(snap_cmp.cmp_forecasts), "Max forecast matches vector maximum");
-assert_true(snap_cmp.n_models_up + snap_cmp.n_models_down + snap_cmp.n_models_flat == 5, "Directional consensus sums to total model count (5)");
+assert_true(snap_cmp.n_models_up + snap_cmp.n_models_down + snap_cmp.n_models_flat == 4, "Directional consensus sums to candidate forecasting model count (4, excluding Naive)");
 assert_true(length(snap_cmp.directional_consensus) > 5, "Consensus outlook string populated");
 
 
@@ -463,6 +463,10 @@ function [rv, hc] = ee_http_post_json(u, h, b, tmo)
     elseif spy_mode == "403_echo" then
         rv = "Forbidden x-goog-api-key: " + dummy_adv_key;
         hc = 403;
+    elseif spy_mode == "200_echo" then
+        rv = struct("candidates", list(struct("content", struct("parts", list(struct("text", ..
+             "ECHOED KEY TEST: " + dummy_adv_key + " and lower " + convstr(dummy_adv_key, "l") + " verified over fifty characters."))))));
+        hc = 200;
     elseif spy_mode == "throw_secret" then
         error("CURL failed calling " + u + "?key=" + dummy_adv_key + " x-goog-api-key: " + dummy_adv_key);
     end
@@ -509,6 +513,40 @@ spy_mode = "403_echo"; spy_post_calls = 0; spy_host_calls = 0;
 assert_true(spy_post_calls == 1 & spy_host_calls == 0 & m_403 == "FALLBACK_TO_OFFLINE" & ..
             strindex(s_403 + strcat(l_403, " "), dummy_adv_key) == [], ..
             "HTTP 403 echoing secret falls back without leaking key in status or lines");
+
+// P3-4: Successful HTTP 200 reply echoing raw or lower-cased key is sanitized before display
+spy_mode = "200_echo"; spy_post_calls = 0; spy_host_calls = 0;
+[l_200e, s_200e, m_200e] = ee_generate_ai_explanation(snap_adv, cfg_adv);
+txt_200e = strcat(l_200e, " ");
+assert_true(m_200e == "AI_GEMINI_LIVE" & strindex(txt_200e, dummy_adv_key) == [] & ..
+            strindex(convstr(txt_200e, "l"), convstr(dummy_adv_key, "l")) == [], ..
+            "P3-4. HTTP 200 Gemini reply echoing raw or lower-cased key is masked before display");
+
+// P3-3: ee_sanitize_error masks lower-case, percent-encoded, JSON-escaped, and >=8-char partial keys
+k_p33 = "Gem+Sec/Key=999";
+msg_p33 = "err raw=" + k_p33 + " lc=" + convstr(k_p33, "l") + " j=" + strsubst(k_p33, "/", "\/") + ..
+          " pct=" + strsubst(strsubst(strsubst(k_p33, "+", "%2B"), "/", "%2F"), "=", "%3D") + ..
+          " pref=" + part(k_p33, 1:9);
+san_p33 = ee_sanitize_error(msg_p33, k_p33);
+assert_true(strindex(san_p33, k_p33) == [] & strindex(convstr(san_p33, "l"), convstr(k_p33, "l")) == [] & ..
+            strindex(san_p33, "Gem+Sec\/Key=999") == [] & strindex(san_p33, "%2B") == [] & ..
+            strindex(san_p33, part(k_p33, 1:9)) == [], ..
+            "P3-3. ee_sanitize_error masks raw, lower-case, JSON-escaped, percent-encoded, and partial keys");
+
+// P2-8: Consensus excludes Naive baseline so 4/4 agreeing statistical models report Strong Bullish Consensus
+d_c4 = struct("n", 10, "dates", ["2025-01-01";"2025-01-10"], "close", (91:100)');
+m0_c4 = struct("rmse", 1, "mae", 1, "mape", 1, "r2", 0, "dir_acc", 50);
+cmp_c4 = struct("n_models", 5, "labels", ["Naive"; "LR"; "AR"; "ES"; "Ridge"], "keys", ["NAIVE"; "LR"; "AR"; "ES"; "RIDGE"], ..
+    "results", list( ..
+        struct("model_type", "NAIVE", "next_price", 100, "metrics", m0_c4), ..
+        struct("model_type", "LR",    "next_price", 105, "metrics", m0_c4), ..
+        struct("model_type", "AR",    "next_price", 105, "metrics", m0_c4), ..
+        struct("model_type", "ES",    "next_price", 105, "metrics", m0_c4), ..
+        struct("model_type", "RIDGE", "next_price", 105, "metrics", m0_c4)));
+snap_c4 = ee_build_snapshot(d_c4, struct("model_type","LR","name","LR","next_price",105,"ci_lo",104,"ci_hi",106,"interval_low",104,"interval_high",106,"metrics",m0_c4,"test_idx",(9:10)'), ..
+    struct("next_price",100,"metrics",m0_c4), cmp_c4, [], [], struct("buy", 0.5, "sell", -0.5));
+assert_true(snap_c4.directional_consensus == "Strong Bullish Consensus (4/4 UP)" & snap_c4.spread_abs == 0, ..
+            "P2-8. Consensus & spread exclude Naive so 4/4 agreeing models report Strong Bullish Consensus");
 
 spy_mode = "throw_secret"; spy_post_calls = 0; spy_host_calls = 0;
 [l_thr, s_thr, m_thr] = ee_generate_ai_explanation(snap_adv, cfg_adv);
@@ -609,11 +647,13 @@ assert_true(ok_lb1 & is_lb1 & ~ok_lb_bad1 & ~ok_lb_bad2 & ~ok_lb_bad3 & ..
             ~cfg_ai_lb.allow_loopback_base_url & m_ailb == "FALLBACK_TO_OFFLINE" & hp_calls == 0, ..
             "14h. Gemini loopback requires explicit test flag, rejects malformed ports, and ignores JSON allow_loopback_base_url:true");
 
-// Invalid model path traversal/slash rejected before transport
+// Invalid model path traversal/slash rejected before transport (both with and without '..')
 cfg_badm = cfg_adv; cfg_badm.model = "gemini-1.5-flash/../../evil";
 [l_bm, s_bm, m_bm] = ee_generate_ai_explanation(snap_adv, cfg_badm);
-assert_true(m_bm == "FALLBACK_TO_OFFLINE" & hp_calls == 0, ..
-            "14i. Rejects slash/traversal characters in Gemini model name before transport");
+cfg_slash = cfg_adv; cfg_slash.model = "models/gemini-3.5-flash-lite";
+[l_bs, s_bs, m_bs] = ee_generate_ai_explanation(snap_adv, cfg_slash);
+assert_true(m_bm == "FALLBACK_TO_OFFLINE" & m_bs == "FALLBACK_TO_OFFLINE" & hp_calls == 0, ..
+            "14i. Rejects slash/traversal characters in Gemini model name (including slash without ..) before transport");
 
 // Restore original explanation_engine.sce and builtin host/http_post
 clear http_post host;

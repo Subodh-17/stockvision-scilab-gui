@@ -204,11 +204,54 @@ function clean_msg = ee_sanitize_error(err_raw, api_key)
         // In case regex throws
     end
 
-    // Strip raw key string if provided and nontrivial
+    // Strip raw key string & common encodings if provided and nontrivial.
+    // Reuse mda_sanitize_error when available for full Base64/alignment coverage.
     if argn(2) >= 2 & typeof(api_key) == "string" & size(api_key, "*") == 1 then
         key_trimmed = stripblanks(api_key);
-        if length(key_trimmed) >= 4 & key_trimmed <> "demo" then
+        if length(key_trimmed) >= 4 & convstr(key_trimmed, "l") <> "demo" then
+            if isdef("mda_sanitize_error") then
+                try
+                    clean_msg = mda_sanitize_error(clean_msg, key_trimmed);
+                catch
+                    // Fall through to local masking
+                end
+            end
             clean_msg = strsubst(clean_msg, key_trimmed, "***MASKED_API_KEY***");
+            // Case-insensitive match for length >= 6
+            klen = length(key_trimmed);
+            if klen >= 6 then
+                needle_l = convstr(key_trimmed, "l");
+                pos_ci = strindex(convstr(clean_msg, "l"), needle_l);
+                while ~isempty(pos_ci)
+                    p0 = pos_ci(1);
+                    clean_msg = part(clean_msg, 1:p0-1) + "***MASKED_API_KEY***" + part(clean_msg, p0+klen:$);
+                    pos_ci = strindex(convstr(clean_msg, "l"), needle_l);
+                end
+            end
+            // JSON-escaped slash representation
+            if strindex(key_trimmed, "/") <> [] then
+                clean_msg = strsubst(clean_msg, strsubst(key_trimmed, "/", "\/"), "***MASKED_API_KEY***");
+            end
+            // Common percent-encoded punctuation in keys
+            enc_key = strsubst(strsubst(strsubst(strsubst(strsubst(key_trimmed, "%", "%25"), "+", "%2B"), "/", "%2F"), "=", "%3D"), "-", "%2D");
+            if enc_key <> key_trimmed then
+                clean_msg = strsubst(clean_msg, enc_key, "***MASKED_API_KEY***");
+                clean_msg = strsubst(clean_msg, convstr(enc_key, "l"), "***MASKED_API_KEY***");
+            end
+            // Truncated prefixes and suffixes >= 8 chars (when mda_sanitize_error isn't loaded)
+            if ~isdef("mda_sanitize_error") & klen >= 8 then
+                for flen = min(klen - 1, 64):-1:8
+                    for frag = [part(key_trimmed, 1:flen), part(key_trimmed, klen-flen+1:klen)]
+                        fl_l = convstr(frag, "l");
+                        pf = strindex(convstr(clean_msg, "l"), fl_l);
+                        while ~isempty(pf)
+                            p0 = pf(1);
+                            clean_msg = part(clean_msg, 1:p0-1) + "***MASKED_API_KEY***" + part(clean_msg, p0+flen:$);
+                            pf = strindex(convstr(clean_msg, "l"), fl_l);
+                        end
+                    end
+                end
+            end
         end
     end
 endfunction
@@ -431,8 +474,18 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         snap.cmp_wf_rmses = wf_rmse_vec;
         snap.cmp_signals = sigs;
 
-        // Disagreement calculations across candidate models (ignoring Naive baseline if desired, or all)
-        valid_f = f_vec(~isnan(f_vec));
+        // Disagreement calculations across candidate forecasting models (excluding Naive baseline)
+        is_stat = ~isnan(f_vec);
+        for i = 1:snap.n_models
+            r_it = cmp_res.results(i);
+            if isfield(r_it, "model_type") && convstr(stripblanks(string(r_it.model_type)), "u") == "NAIVE" then
+                is_stat(i) = %f;
+            end
+        end
+        valid_f = f_vec(is_stat);
+        if size(valid_f, "*") == 0 then
+            valid_f = f_vec(~isnan(f_vec));
+        end
         if size(valid_f, "*") >= 2 then
             snap.min_forecast = min(valid_f);
             snap.max_forecast = max(valid_f);
@@ -1262,9 +1315,13 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
         end
     end
 
-    // 4. On Success: Format and Return
+    // 4. On Success: Sanitize (never echo leaked keys/headers), Format and Return
     if ai_success then
-        text_lines = strsplit(strsubst(resp_text, ascii(13), ""), ascii(10));
+        raw_lines = strsplit(strsubst(resp_text, ascii(13), ""), ascii(10));
+        text_lines = [];
+        for li = 1:size(raw_lines, "*")
+            text_lines = [text_lines; ee_sanitize_error(raw_lines(li), api_key_str)];
+        end
         lines = [ ..
             "================================================================================"; ..
             "  STOCKVISION FORECAST INTELLIGENCE & EXPLANATION BRIEFING"; ..
