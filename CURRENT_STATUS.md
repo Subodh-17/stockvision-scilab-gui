@@ -1,38 +1,62 @@
 # StockVision Scilab GUI — Current Project Status
 
-**Repository:** [`Subodh-17/stockvision-scilab-gui`](README.md) (baseline `42b12b6` prior to GitHub PRs `#1`–`#3`)
-**Last Updated:** 2026-12-03  
-**Active Environment:** Windows 11 64-bit, Scilab `2026.1.0` (`WScilex-cli.exe`, zero external toolboxes required)
+**Repository:** `Subodh-17/stockvision-scilab-gui` (`main`)
+**Last Updated:** 2026-12-24 (Phase 2 Execution)
+**Active Environment:** Windows 11 64-bit, Scilab `2026.1.0` (`WScilex-cli.exe` / `WScilex.exe`, zero external toolboxes required)
 
 ---
 
-## 1. Preserved Phase History (Baseline Prior to This Sprint)
+## 1. Preserved History & Git Reconciliation
 
-StockVision V3 progressed through structured engineering and verification phases preserved in repository history and `PHASE1`–`PHASE8_2` reports:
-- **V3 Foundation & Phase 1:** Single-window embedded GUI dashboard, OLS Linear Regression / AR(p) / Holt Exponential Smoothing / Naive persistence, exact 95% Student's t prediction intervals (`cdft`), Theil's `U1`/`U2`, expanding-window Walk-Forward CV, 1-bar causal backtesting, and Twelve Data market acquisition with 4-hour local cache & mock fallbacks.
-- **Phase 2:** Ridge Regression (`L2` Tikhonov) with 13 engineered technical features and shared-window benchmark parity.
-- **Phase 3:** Explanation Engine (`Mode A` deterministic offline 7-section briefing + `Mode B` optional Google Gemini API with anti-hallucination snapshot grounding & key redaction).
-- **Phase 4–6:** Reproducible multi-asset benchmarking (`run_reproducible_benchmark.sce`), strict statistical hand-verification (`test_statistical_integrity_phase5.sce`), and V3 release packaging.
-- **Phase 7–8.2 (`42b12b6`):** Portable clean-room dataset discovery (`tools/test_benchmark_nocache.sce`), tri-state `verify_e2e_release.sce` skip accounting (`STOCKVISION_NO_CACHE=1`), API key hardening, and non-disruptive offline behavior.
-
----
-
-## 2. Current State After Remediation, Hardening & Publication Preparation (Uncommitted)
-
-- **Git Working Tree State:** All source, test, documentation, and audit modifications remain **uncommitted and unstaged** awaiting explicit user publication approval (`git diff --cached --name-only` is empty):
-  - 4 production scripts updated: [`model_engine.sce`](01_Source_Code/scilab_gui_app/model_engine.sce), [`market_data_adapter.sce`](01_Source_Code/scilab_gui_app/market_data_adapter.sce), [`explanation_engine.sce`](01_Source_Code/scilab_gui_app/explanation_engine.sce), [`gui_app.sce`](01_Source_Code/scilab_gui_app/gui_app.sce)
-  - All 6 core test suites updated (`test_model_engine.sce`, `test_gui_workflow.sce`, `test_market_data_adapter.sce`, `test_forecasting_phase2.sce`, `test_explanation_engine.sce`, `test_statistical_integrity_phase5.sce`).
-  - Stale pre-Phase-2 `verification_logs/*.log` removed; `README.md` synchronized; permanent audit reports & harnesses compiled in `reports/audit/`.
-  - `config/market_data_config.json` remains untracked and `.gitignore`d (zero credentials leaked).
-- **Verified Post-Fix Test Totals (Scilab `2026.1.0`, Isolated Clean Copy, All Exit Code `0`):**
-  - **6 Core Unit Suites:** **827 / 827 passed** (`0 failed`) — Engine `390`, Adapter `110`, Explanation `101`, Phase 2 Ridge `93`, GUI Workflow `79`, Phase 5 Stat Integrity `54`.
-  - **Benchmarks:** `95 / 95` (cached repo mode); `91 / 91` (`tools/test_benchmark_nocache.sce`, 5 offline datasets).
-  - **End-to-End Release Gate (`tools/verify_e2e_release.sce`):** `54 passed, 0 failed, 0 skipped` (cached); `52 passed, 0 failed, 2 skipped` (`STOCKVISION_NO_CACHE=1`).
-  - **Permanent Harnesses (`reports/audit/harness/`):** `repro_gui.sce`: `85 / 85 passed` (`0 failed`); `repro_engine.sce`: `128 passed, 4 failed` (pre-existing F-6 BUG-04 residue, `2` BOM checks omitted without `SV_REAL_BOM`).
+- Reconciled local `main` (`ade0db5`) with `origin/main` (`86c5555`, 1 ahead / 2 behind) via non-destructive merge commit `823ac51` preserving both sides:
+  - Recovery branches retained locally: `backup/local-main-ade0db5`, `backup/origin-main-86c5555`.
+  - Preserved local strict `base_url` validation, loopback test-only opt-in, pre-cache origin isolation, fail-closed legacy cache rejection, extended API-key redaction, strict `meta.symbol`/`meta.exchange` checks, and repaired diagnostic harnesses (`td_probe.sce`, `td_gui.sce`).
+  - Preserved remote GitHub Actions CI workflow (`.github/workflows/ci.yml`), static hygiene validator (`01_Source_Code/scilab_gui_app/tools/verify_static_hygiene.py`), `&&` short-circuit guards, HTTP error extraction helpers, and struct edge-case regression tests.
+  - Open PRs (`#2` and `#4`) and all 8 pre-existing untracked Markdown documents were preserved untouched.
 
 ---
 
-## 3. Immediate Next Action Required
+## 2. Phase 2 Engineering & Security State
 
-1. **Review Publication Package & Audit:** Review [`GITHUB_PUBLICATION_READINESS.md`](reports/audit/GITHUB_PUBLICATION_READINESS.md) before staging/merging release changes to `Subodh-17/stockvision-scilab-gui` (`main`).
-2. **Post-Audit Security & CI Remediation Completed:** Migrated Twelve Data `http_get` from `?apikey=` query param to HTTP `Authorization: apikey` header with `https://api.twelvedata.com` host allowlist in [`market_data_adapter.sce`](01_Source_Code/scilab_gui_app/market_data_adapter.sce), added static hygiene validation (`01_Source_Code/scilab_gui_app/tools/verify_static_hygiene.py`), and added reproducible GitHub Actions CI (`.github/workflows/ci.yml`).
+- **External API Security:**
+  - Twelve Data (`01_Source_Code/scilab_gui_app/market_data_adapter.sce`): header-only `Authorization: apikey` auth, strict HTTPS `api.twelvedata.com` allowlist, loopback disabled by default behind `allow_loopback_base_url`, fail-closed origin-bound cache, strict HTTP `200`, extended redaction, strict response identity.
+  - Google Gemini (`01_Source_Code/scilab_gui_app/explanation_engine.sce`): header-only `x-goog-api-key` auth, strict HTTPS `generativelanguage.googleapis.com` allowlist (`/v1beta/models` or `/v1/models`), loopback disabled by default behind `allow_loopback_base_url` (ignored from JSON config), model path/traversal guards.
+- **Consistent 5-Model Suite (`01_Source_Code/scilab_gui_app/gui_app.sce`, `model_engine.sce`):**
+  - GUI comparison and `build_report_struct` consistently evaluate all 5 models (`Naive`, `LR`, `AR`, `ES`, `Ridge (L2)`).
+  - Switching models when a 5-model comparison exists preserves `app_state.cmp` and updates selected-model analysis directly; Ridge never disappears.
+  - Updated About dialog, comparison placeholder, and tooltips.
+- **CSV Prediction Interval Hygiene:**
+  - Eliminated duplicate/conflicting PI rows in `export_results_csv`.
+  - Emits `Interval_Type` plus `Prediction_Interval_95_Low/High` for `LR`/`AR`/`RIDGE` OR `Rough_Band_Low/High_NOT_a_true_prediction_interval` for `ES`/`NAIVE`.
+- **UI & Reproducible Outputs:**
+  - Upgraded `01_Source_Code/scilab_gui_app/tools/capture_screens.sce` + `capture_window.ps1` to capture genuine full-window Scilab GUI screenshots (`1460x860`, **9/9 unique SHA256 hashes** in `05_GUI_Screenshots/`).
+  - Regenerated `01_Source_Code/scilab_gui_app/outputs/` and `06_Sample_Outputs/` cleanly with 5-model benchmarks and deduplicated CSV schemas.
+- **Static Hygiene & Documentation:**
+  - Updated `01_Source_Code/scilab_gui_app/tools/verify_static_hygiene.py` to enforce hardened `mda_validate_base_url` and `ee_validate_base_url` signatures.
+  - Removed all non-portable local file-scheme links from tracked Markdown documentation.
+
+---
+
+## 3. Verification Summary (Clean-Room, `STOCKVISION_NO_CACHE=1`, No Live Secrets)
+
+- `verify_static_hygiene.py`: **4/4 PASS** (exit `0`).
+- `test_model_engine.sce`: **401 passed, 0 failed**.
+- `test_market_data_adapter.sce`: **185 passed, 0 failed**.
+- `test_forecasting_phase2.sce`: **93 passed, 0 failed**.
+- `test_explanation_engine.sce`: **119 passed, 0 failed**.
+- `test_gui_workflow.sce`: **84 OK, 0 failure(s)**.
+- `test_statistical_integrity_phase5.sce`: **54 passed, 0 failed**.
+- `tools/test_benchmark_nocache.sce`: **91 passed, 0 failed**.
+- `tools/verify_e2e_release.sce`: **52 passed, 0 failed, 2 skipped**.
+- Harnesses: `repro_engine.sce` **132 pass, 0 fail**; `repro_gui.sce` **85 pass, 0 fail**; `td_probe.sce` **0 leaks** (including lowercased key masked); `td_gui.sce` **16 rows, `LEAK_YES=0`**.
+- Dual real loopback TCP probe: **5/5 PASS** (3 wire requests verifying header-only auth for Twelve Data GET + Gemini POST and HTTP 302 rejection; default loopback made 0 connections).
+
+---
+
+## 4. Remaining Blockers Before Release
+
+1. **External Claude Pro Review:** `claude.ps1` in this environment points to a missing `@anthropic-ai/claude-code/bin/claude.exe` binary, so an independent Claude Pro CLI review could not be executed locally.
+2. **Live Provider Verification (Owner Action):** Live authenticated requests against `https://api.twelvedata.com/time_series` (`Authorization: apikey`) and `https://generativelanguage.googleapis.com` (`x-goog-api-key`) were intentionally not run. Verify once with disposable keys before claiming live production compatibility.
+3. **Remote Sync & PRs:** Changes remain local on `main` (not pushed, PRs `#2` and `#4` untouched, no release published).
+
+See [`reports/audit/PHASE2_EXECUTION_REPORT.md`](reports/audit/PHASE2_EXECUTION_REPORT.md) for full details.

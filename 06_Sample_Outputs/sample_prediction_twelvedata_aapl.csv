@@ -1,7 +1,7 @@
 Metric,Value
 Application,StockVision V3
 Platform,scilab-2026.1.0
-Timestamp,2026-10-25 11:31:33
+Timestamp,2026-12-24 16:33:40
 Dataset,AAPL (NASDAQ / Twelve Data)
 Date_First,2025-12-31
 Date_Last,2026-03-31
@@ -25,10 +25,9 @@ Prediction_Accuracy_pct,99.643342
 Naive_RMSE,1.2204791
 Current_Price,231.55
 Predicted_Next_Price,232.71875
+Interval_Type,95% Prediction Interval (leverage-adjusted Student-t)
 Prediction_Interval_95_Low,229.20906
 Prediction_Interval_95_High,236.22844
-Rough_Band_Low_NOT_a_true_prediction_interval,229.20906
-Rough_Band_High_NOT_a_true_prediction_interval,236.22844
 Predicted_Change_pct,0.5047506
 Signal,BUY
 Buy_Threshold_pct,0.5
@@ -37,6 +36,7 @@ WalkForward_RMSE_Naive,1.3254216
 WalkForward_RMSE_LR,1.3798912
 WalkForward_RMSE_AR,0.0062381
 WalkForward_RMSE_ES,1.724784
+WalkForward_RMSE_Ridge,0.9426574
 Best_Model,AR
 Backtest_Starting_Capital,100000
 Backtest_Ending_Capital,99335.199

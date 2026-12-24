@@ -54,11 +54,11 @@ All Phase 7 audit findings have been resolved with surgical precision. The appli
 
 | File Path | Change Type | Rationale |
 |---|:---:|---|
-| [`01_Source_Code/scilab_gui_app/run_reproducible_benchmark.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/run_reproducible_benchmark.sce) | `Modified` | Added environment variable guard `STOCKVISION_NO_CACHE` and output redirection `STOCKVISION_BENCHMARK_OUT`. Added bundled offline synthetic dataset fallback (`blue_chip_stock.csv` and `volatile_stock.csv`) when `cache/` is absent, ensuring $\ge 4$ datasets are always cataloged. |
-| [`01_Source_Code/scilab_gui_app/tools/test_benchmark_nocache.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/tools/test_benchmark_nocache.sce) | `Added` | Dedicated regression test verifying that the benchmark runner executes with zero failures and produces valid outputs in isolated no-cache environments. |
-| [`PHASE3_AI_EXPLANATION_VALIDATION.md`](file:///E:/Projects/StockVision/PHASE3_AI_EXPLANATION_VALIDATION.md) | `Modified` | Sanitized line 217, replacing personal Windows user path with portable documentation reference `docs/artifacts/phase3_ai_explanation_validation.md`. |
-| [`README.md`](file:///E:/Projects/StockVision/README.md) | `Modified` | Reconciled assertion counts: updated `test_gui_workflow.sce` to 55 assertions, reported the 666 unit assertion subtotal across 6 suites, and separately distinguished the 95 benchmark assertions and 52 release gate checks. |
-| [`PHASE6_RELEASE_PACKAGE.md`](file:///E:/Projects/StockVision/PHASE6_RELEASE_PACKAGE.md) | `Modified` | Reconciled verification matrix to cite 55 GUI checks, 666 unit assertions, 95 canonical benchmark checks, and 52 end-to-end checks. |
+| [`01_Source_Code/scilab_gui_app/run_reproducible_benchmark.sce`](01_Source_Code/scilab_gui_app/run_reproducible_benchmark.sce) | `Modified` | Added environment variable guard `STOCKVISION_NO_CACHE` and output redirection `STOCKVISION_BENCHMARK_OUT`. Added bundled offline synthetic dataset fallback (`blue_chip_stock.csv` and `volatile_stock.csv`) when `cache/` is absent, ensuring $\ge 4$ datasets are always cataloged. |
+| [`01_Source_Code/scilab_gui_app/tools/test_benchmark_nocache.sce`](01_Source_Code/scilab_gui_app/tools/test_benchmark_nocache.sce) | `Added` | Dedicated regression test verifying that the benchmark runner executes with zero failures and produces valid outputs in isolated no-cache environments. |
+| [`PHASE3_AI_EXPLANATION_VALIDATION.md`](PHASE3_AI_EXPLANATION_VALIDATION.md) | `Modified` | Sanitized line 217, replacing personal Windows user path with portable documentation reference `docs/artifacts/phase3_ai_explanation_validation.md`. |
+| [`README.md`](README.md) | `Modified` | Reconciled assertion counts: updated `test_gui_workflow.sce` to 55 assertions, reported the 666 unit assertion subtotal across 6 suites, and separately distinguished the 95 benchmark assertions and 52 release gate checks. |
+| [`PHASE6_RELEASE_PACKAGE.md`](PHASE6_RELEASE_PACKAGE.md) | `Modified` | Reconciled verification matrix to cite 55 GUI checks, 666 unit assertions, 95 canonical benchmark checks, and 52 end-to-end checks. |
 
 ---
 

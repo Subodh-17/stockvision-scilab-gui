@@ -110,6 +110,7 @@ function cfg = ee_default_config()
     cfg.fallback_to_offline = %t;
     cfg.attribution = "Natural language explanation powered by Google Gemini API";
     cfg.base_url = "https://generativelanguage.googleapis.com/v1beta/models";
+    cfg.allow_loopback_base_url = %f;
     cfg.mock_response_file = "";
 endfunction
 
@@ -885,6 +886,164 @@ endfunction
 // 6. Mode B: Optional AI-Generated Explanation (Google Gemini API)
 // ---------------------------------------------------------------------------
 
+function [base_u, ok_url, url_err, is_loopback] = ee_validate_base_url(raw_url, allow_loopback)
+    // Validates Gemini AI provider base URL before constructing endpoints or sending x-goog-api-key headers:
+    // - Production requests strictly require HTTPS https://generativelanguage.googleapis.com (default or :443)
+    //   with an explicit /v1beta/models or /v1/models path (no query, fragment, userinfo, backslash, control, or non-ASCII chars).
+    // - Loopback (127.0.0.1 / localhost with numeric port 1..65535) is rejected unless allow_loopback == %t.
+    base_u = "";
+    ok_url = %f;
+    url_err = "";
+    is_loopback = %f;
+
+    allow_lb = %f;
+    if argn(2) >= 2 & typeof(allow_loopback) == "boolean" & size(allow_loopback, "*") == 1 then
+        allow_lb = allow_loopback;
+    end
+
+    if typeof(raw_url) <> "string" | size(raw_url, "*") <> 1 then
+        url_err = "Invalid AI provider base URL (expected scalar string).";
+        return;
+    end
+    if raw_url == "" then
+        url_err = "Invalid AI provider base URL (empty).";
+        return;
+    end
+
+    raw_codes = asciimat(raw_url);
+    if or(raw_codes <= 32 | raw_codes >= 127) | ..
+       strindex(raw_url, "?") <> [] | strindex(raw_url, "#") <> [] | ..
+       strindex(raw_url, "@") <> [] | strindex(raw_url, "\") <> [] | ..
+       strindex(raw_url, ";") <> [] | strindex(raw_url, """") <> [] | strindex(raw_url, "''") <> [] | ..
+       strindex(raw_url, "..") <> [] then
+        url_err = "Invalid characters in AI provider base URL.";
+        return;
+    end
+
+    u_trim = raw_url;
+    while length(u_trim) > 0 & part(u_trim, length(u_trim)) == "/"
+        u_trim = part(u_trim, 1:length(u_trim)-1);
+    end
+
+    ul = convstr(u_trim, "l");
+    scheme_l = "";
+    rest = "";
+    is_https = %f;
+    if length(ul) > 8 & part(ul, 1:8) == "https://" then
+        is_https = %t;
+        scheme_l = "https";
+        rest = part(ul, 9:length(ul));
+        orig_rest = part(u_trim, 9:length(u_trim));
+    elseif length(ul) > 7 & part(ul, 1:7) == "http://" then
+        scheme_l = "http";
+        rest = part(ul, 8:length(ul));
+        orig_rest = part(u_trim, 8:length(u_trim));
+    else
+        url_err = "Invalid AI provider base URL scheme (HTTPS required).";
+        return;
+    end
+
+    slash_pos = strindex(rest, "/");
+    if isempty(slash_pos) then
+        authority = rest;
+        path_part = "";
+        orig_path = "";
+    else
+        authority = part(rest, 1:slash_pos(1)-1);
+        path_part = part(rest, slash_pos(1):length(rest));
+        orig_path = part(orig_rest, slash_pos(1):length(orig_rest));
+    end
+    if authority == "" then
+        url_err = "Invalid AI provider base URL (missing hostname).";
+        return;
+    end
+
+    // Explicit host and integer port parsing
+    colon_pos = strindex(authority, ":");
+    host_l = authority;
+    port_str = "";
+    port_num = -1;
+    if ~isempty(colon_pos) then
+        if size(colon_pos, "*") > 1 then
+            url_err = "Invalid port syntax in AI provider base URL.";
+            return;
+        end
+        host_l = part(authority, 1:colon_pos(1)-1);
+        port_str = part(authority, colon_pos(1)+1:length(authority));
+        if port_str == "" | length(port_str) > 5 then
+            url_err = "Invalid port in AI provider base URL (expected digits 1-65535).";
+            return;
+        end
+        pcodes = asciimat(port_str);
+        if or(pcodes < 48 | pcodes > 57) then
+            url_err = "Malformed non-numeric port in AI provider base URL.";
+            return;
+        end
+        port_num = strtod(port_str);
+        if isnan(port_num) | isinf(port_num) | port_num < 1 | port_num > 65535 then
+            url_err = "Out-of-range port in AI provider base URL (expected 1-65535).";
+            return;
+        end
+    end
+
+    // Strict ASCII hostname validation
+    if host_l == "" | part(host_l, 1) == "." | part(host_l, length(host_l)) == "." then
+        url_err = "Invalid hostname syntax in AI provider base URL.";
+        return;
+    end
+    hcodes = asciimat(host_l);
+    for hi = 1:size(hcodes, "*")
+        c = hcodes(hi);
+        if ~((c >= 97 & c <= 122) | (c >= 48 & c <= 57) | c == 45 | c == 46) then
+            url_err = "Invalid character in AI provider base URL hostname.";
+            return;
+        end
+    end
+
+    // Production allowlist: exact HTTPS generativelanguage.googleapis.com with API models path
+    if host_l == "generativelanguage.googleapis.com" then
+        if ~is_https then
+            url_err = "Insecure http:// scheme is prohibited for AI provider base URL (HTTPS required).";
+            return;
+        end
+        if port_str <> "" & port_num <> 443 then
+            url_err = "Disallowed custom port for Gemini AI provider base URL (expected default HTTPS port).";
+            return;
+        end
+        if path_part <> "/v1beta/models" & path_part <> "/v1/models" then
+            url_err = "Unexpected path in AI provider base URL (expected /v1beta/models or /v1/models).";
+            return;
+        end
+        base_u = "https://generativelanguage.googleapis.com" + path_part;
+        ok_url = %t;
+        is_loopback = %f;
+        return;
+    end
+
+    // Explicit test-only loopback opt-in
+    if host_l == "127.0.0.1" | host_l == "localhost" then
+        is_loopback = %t;
+        if ~allow_lb then
+            url_err = "Loopback AI provider base URL is disabled by default (requires explicit allow_loopback_base_url=%t test flag).";
+            return;
+        end
+        if port_str <> "" then
+            base_u = scheme_l + "://" + host_l + ":" + string(round(port_num)) + orig_path;
+        else
+            base_u = scheme_l + "://" + host_l + orig_path;
+        end
+        ok_url = %t;
+        return;
+    end
+
+    if ~is_https then
+        url_err = "Insecure http:// scheme is prohibited for remote AI provider base URL (HTTPS required).";
+    else
+        url_err = "Disallowed AI provider base URL host (expected https://generativelanguage.googleapis.com).";
+    end
+endfunction
+
+
 function [resp_val, http_code] = ee_http_post_json(endpoint_url, headers_vec, json_payload, timeout_sec)
     // Executes in-process HTTPS/HTTP POST via Scilab's native libcurl gateway.
     // Never invokes external shell binaries, never places credentials in URLs or process argv,
@@ -962,23 +1121,27 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
     base_u = "";
     model_u = "";
     if valid_cfg then
-        if typeof(cfg.base_url) <> "string" | size(cfg.base_url, "*") <> 1 | typeof(cfg.model) <> "string" | size(cfg.model, "*") <> 1 then
-            fail_reason = "Invalid AI provider URL or model configuration";
+        allow_lb_ee = %f;
+        if isfield(cfg, "allow_loopback_base_url") & typeof(cfg.allow_loopback_base_url) == "boolean" & size(cfg.allow_loopback_base_url, "*") == 1 then
+            allow_lb_ee = cfg.allow_loopback_base_url;
+        end
+        [base_u, ok_ee_url, ee_url_err, ee_is_lb] = ee_validate_base_url(cfg.base_url, allow_lb_ee);
+        if ~ok_ee_url then
+            fail_reason = ee_url_err;
+            valid_cfg = %f;
+        elseif typeof(cfg.model) <> "string" | size(cfg.model, "*") <> 1 then
+            fail_reason = "Invalid AI provider model configuration";
             valid_cfg = %f;
         else
-            base_u = stripblanks(cfg.base_url);
             model_u = stripblanks(cfg.model);
-            while length(base_u) > 0 & part(base_u, length(base_u)) == "/"
-                base_u = part(base_u, 1:length(base_u)-1);
-            end
-            bu_l = convstr(base_u, "l");
-            if base_u == "" | model_u == "" | (part(bu_l, 1:8) <> "https://" & part(bu_l, 1:7) <> "http://") then
+            if model_u == "" then
                 fail_reason = "Invalid AI provider base URL or model name";
                 valid_cfg = %f;
             else
-                u_codes = [ascii(base_u), ascii(model_u)];
-                if or(u_codes <= 32) | or(u_codes == 127) | strindex(base_u + model_u, "?") <> [] | strindex(base_u + model_u, "#") <> [] | strindex(model_u, "..") <> [] then
-                    fail_reason = "Invalid characters in AI endpoint configuration";
+                m_codes = asciimat(model_u);
+                if or(m_codes <= 32 | m_codes >= 127) | strindex(model_u, "?") <> [] | strindex(model_u, "#") <> [] | ..
+                   strindex(model_u, "@") <> [] | strindex(model_u, "\") <> [] | strindex(model_u, "..") <> [] | strindex(model_u, "/") <> [] then
+                    fail_reason = "Invalid characters in AI model configuration";
                     valid_cfg = %f;
                 end
             end

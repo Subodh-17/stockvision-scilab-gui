@@ -2627,10 +2627,23 @@ function export_results_csv(path, rep)
     L = append_line(L, "Naive_RMSE," + safe_str(rep.naive.metrics.rmse));
     L = append_line(L, "Current_Price," + safe_str(rep.signal.current_price));
     L = append_line(L, "Predicted_Next_Price," + safe_str(r.next_price));
-    L = append_line(L, "Prediction_Interval_95_Low," + safe_str(r.ci_lo));
-    L = append_line(L, "Prediction_Interval_95_High," + safe_str(r.ci_hi));
-    L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
-    L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
+    if r.model_type == "ES" then
+        L = append_line(L, "Interval_Type,Approximate Residual Band (+/-1.96 s_e; NOT a true prediction interval)");
+        L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
+        L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
+    elseif r.model_type == "NAIVE" then
+        L = append_line(L, "Interval_Type,Baseline Random-Walk Band (+/-1.96 s_e; NOT a true prediction interval)");
+        L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
+        L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
+    elseif r.model_type == "RIDGE" then
+        L = append_line(L, "Interval_Type,95% Prediction Interval (L2-regularized leverage-adjusted Student-t)");
+        L = append_line(L, "Prediction_Interval_95_Low," + safe_str(r.ci_lo));
+        L = append_line(L, "Prediction_Interval_95_High," + safe_str(r.ci_hi));
+    else
+        L = append_line(L, "Interval_Type,95% Prediction Interval (leverage-adjusted Student-t)");
+        L = append_line(L, "Prediction_Interval_95_Low," + safe_str(r.ci_lo));
+        L = append_line(L, "Prediction_Interval_95_High," + safe_str(r.ci_hi));
+    end
     L = append_line(L, "Predicted_Change_pct," + safe_str(rep.signal.pct_change));
     L = append_line(L, "Signal," + safe_str(rep.signal.action));
     L = append_line(L, "Buy_Threshold_pct," + safe_str(cfg.buy));
@@ -2751,14 +2764,16 @@ endfunction
 
 
 function rep = build_report_struct(label, data, cfg, model_key, with_backtest)
-    // Runs the whole pipeline headlessly (all models, walk-forward, optional
-    // backtest) and returns the struct the export functions consume.
+    // Runs the whole pipeline headlessly (all 5 models including Ridge, walk-forward,
+    // optional backtest) and returns the struct the export functions consume.
     dq = data_quality_summary(data, cfg.split_ratio);
-    include_ridge = (model_key == "RIDGE");
+    include_ridge = %t;
     cmp = compare_models(data, cfg.split_ratio, cfg.ar_lookback, cfg.es_alpha, cfg.es_beta, cfg.n_folds, include_ridge);
-    keys = ["LR", "AR", "ES"];
-    if include_ridge then keys = [keys, "RIDGE"]; end
-    r = cmp.results(find(keys == model_key) + 1);
+    k_idx = find(cmp.keys == model_key);
+    if isempty(k_idx) then
+        error("build_report_struct: unknown model key [" + string(model_key) + "].");
+    end
+    r = cmp.results(k_idx(1));
     sig = generate_signal(data.close($), r.next_price, cfg.buy, cfg.sell);
     sig.current_price = data.close($); sig.buy_thr = cfg.buy; sig.sell_thr = cfg.sell;
     bt = [];

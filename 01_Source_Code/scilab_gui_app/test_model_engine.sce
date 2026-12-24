@@ -1213,6 +1213,42 @@ csv_blob = strcat(csv_lines, " ");
 check(strindex(csv_blob, "Theil_U,") <> [], "export_results_csv: includes Theil_U column");
 check(strindex(csv_blob, "Theil_U2_vs_Naive,") <> [], "export_results_csv: includes Theil_U2_vs_Naive column");
 
+// 21f. CSV prediction-interval schema & value accuracy across all 5 models (no duplicate/conflicting rows)
+check(strindex(csv_blob, "WalkForward_RMSE_Ridge,") <> [], "build_report_struct: always includes Ridge in 5-model comparison");
+pi_models = ["LR", "AR", "RIDGE"];
+band_models = ["ES", "NAIVE"];
+for pm_k = [pi_models, band_models]
+    rp_k = build_report_struct("PI CSV Test", real_data, cfg, pm_k, %f);
+    p_csv_k = TMP + "pi_schema_" + pm_k + ".csv";
+    export_results_csv(p_csv_k, rp_k);
+    cl_k = mgetl(p_csv_k);
+    has_itv = %f; n_pi_lo = 0; n_pi_hi = 0; n_rb_lo = 0; n_rb_hi = 0;
+    lo_line = ""; hi_line = "";
+    for ci_k = 1:size(cl_k, 1)
+        ln_k = cl_k(ci_k);
+        if strindex(ln_k, "Interval_Type,") == 1 then has_itv = %t; end
+        if strindex(ln_k, "Prediction_Interval_95_Low,") == 1 then n_pi_lo = n_pi_lo + 1; lo_line = ln_k; end
+        if strindex(ln_k, "Prediction_Interval_95_High,") == 1 then n_pi_hi = n_pi_hi + 1; hi_line = ln_k; end
+        if strindex(ln_k, "Rough_Band_Low_NOT_a_true_prediction_interval,") == 1 then n_rb_lo = n_rb_lo + 1; lo_line = ln_k; end
+        if strindex(ln_k, "Rough_Band_High_NOT_a_true_prediction_interval,") == 1 then n_rb_hi = n_rb_hi + 1; hi_line = ln_k; end
+    end
+    if or(pm_k == pi_models) then
+        check(has_itv & n_pi_lo == 1 & n_pi_hi == 1 & n_rb_lo == 0 & n_rb_hi == 0, ..
+              "export_results_csv (" + pm_k + "): emits exact 95% PI rows only (zero duplicate Rough_Band rows)");
+        lo_val = strtod(part(lo_line, 28:length(lo_line)));
+        hi_val = strtod(part(hi_line, 29:length(hi_line)));
+        check(abs(lo_val - rp_k.analysis.ci_lo) < 1e-4 & abs(hi_val - rp_k.analysis.ci_hi) < 1e-4, ..
+              "export_results_csv (" + pm_k + "): PI CSV values match computed r.ci_lo / r.ci_hi");
+    else
+        check(has_itv & n_pi_lo == 0 & n_pi_hi == 0 & n_rb_lo == 1 & n_rb_hi == 1, ..
+              "export_results_csv (" + pm_k + "): emits Rough_Band rows only (never mislabeled as true 95% PI)");
+        lo_val = strtod(part(lo_line, 47:length(lo_line)));
+        hi_val = strtod(part(hi_line, 48:length(hi_line)));
+        check(abs(lo_val - rp_k.analysis.ci_lo) < 1e-4 & abs(hi_val - rp_k.analysis.ci_hi) < 1e-4, ..
+              "export_results_csv (" + pm_k + "): Rough_Band CSV values match computed r.ci_lo / r.ci_hi");
+    end
+end
+
 // ---------------------------------------------------------------------------
 // Test 22: Stability & Data-Integrity Regressions (Audit Sprint)
 // ---------------------------------------------------------------------------

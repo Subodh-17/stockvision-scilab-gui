@@ -4,7 +4,7 @@
 **Branch / Base Commit:** `main` @ `42b12b6`  
 **Runtime Audited:** Windows 11 64-bit, Scilab `2026.1.0` (`WScilex-cli.exe`)  
 **Remediation Date:** 2026-12-03  
-**Related Audit Finding:** F-2 (P2) in [`CLAUDE_INDEPENDENT_REVIEW_BUG01_BUG11.md`](file:///E:/Projects/StockVision/reports/audit/CLAUDE_INDEPENDENT_REVIEW_BUG01_BUG11.md) and [`CLAUDE_INDEPENDENT_REVIEW_BUG09.md`](file:///E:/Projects/StockVision/reports/audit/CLAUDE_INDEPENDENT_REVIEW_BUG09.md)
+**Related Audit Finding:** F-2 (P2) in [`CLAUDE_INDEPENDENT_REVIEW_BUG01_BUG11.md`](CLAUDE_INDEPENDENT_REVIEW_BUG01_BUG11.md) and [`CLAUDE_INDEPENDENT_REVIEW_BUG09.md`](CLAUDE_INDEPENDENT_REVIEW_BUG09.md)
 
 ---
 
@@ -47,19 +47,19 @@ We evaluated three candidate transports in Scilab `2026.1.0`:
 
 ## 4. Implementation Details
 
-### 4.1 [`explanation_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/explanation_engine.sce)
-- **[`ee_sanitize_error`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/explanation_engine.sce#L184-L216):** Added case-insensitive PCRE redaction for `x-goog-api-key`, `x-api-key`, and `Authorization` header patterns alongside URL `key=`/`api_key=`, `Bearer`, and raw secret string replacement.
-- **[`ee_http_post_json`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/explanation_engine.sce#L891-L899):** Extracted clean, unit-mockable transport wrapper calling built-in `http_post(endpoint_url, json_payload, headers=headers_vec, timeout=timeout_sec, follow=%f, verbose=%f)`. Fails explicitly if `exists("http_post") == 0` (never falling back to insecure shell `curl.exe`).
-- **[`ee_generate_ai_explanation`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/explanation_engine.sce#L902-L1081):**
+### 4.1 [`explanation_engine.sce`](../../01_Source_Code/scilab_gui_app/explanation_engine.sce)
+- **[`ee_sanitize_error`](../../01_Source_Code/scilab_gui_app/explanation_engine.sce#L184-L216):** Added case-insensitive PCRE redaction for `x-goog-api-key`, `x-api-key`, and `Authorization` header patterns alongside URL `key=`/`api_key=`, `Bearer`, and raw secret string replacement.
+- **[`ee_http_post_json`](../../01_Source_Code/scilab_gui_app/explanation_engine.sce#L891-L899):** Extracted clean, unit-mockable transport wrapper calling built-in `http_post(endpoint_url, json_payload, headers=headers_vec, timeout=timeout_sec, follow=%f, verbose=%f)`. Fails explicitly if `exists("http_post") == 0` (never falling back to insecure shell `curl.exe`).
+- **[`ee_generate_ai_explanation`](../../01_Source_Code/scilab_gui_app/explanation_engine.sce#L902-L1081):**
   - Validates single scalar string `cfg.api_key` (rejects placeholder or ASCII control characters `< 32` / `127` to block CRLF header injection).
   - Validates `cfg.base_url` (`http://` or `https://`, strips trailing `/`) and `cfg.model` (rejects whitespace, control characters, `?`, `#`, `..`) and clamps `cfg.timeout_seconds` into `[1, 120]`.
   - Sends JSON payload strictly in memory to `base_u + "/" + model_u + ":generateContent"` with header vector `["Content-Type: application/json", "x-goog-api-key: " + api_key_str]`.
   - Handles both auto-parsed `st` struct and raw `string` JSON responses on HTTP `200`, preserves HTTP `400 / 401 / 403 / 429 / 500 / 503` status diagnostics without echoing response bodies/secrets, and degrades cleanly to Mode A (`FALLBACK_TO_OFFLINE`) with `ee_sanitize_error`.
 
 ### 4.2 Adversarial Tests Added
-- **[`test_explanation_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_explanation_engine.sce#L409-L545) (Group 14, `14a`?`14f`, non-vacuous, `101` total):**
+- **[`test_explanation_engine.sce`](../../01_Source_Code/scilab_gui_app/test_explanation_engine.sce#L409-L545) (Group 14, `14a`?`14f`, non-vacuous, `101` total):**
   - Header/Bearer/URL sanitization (`14a`), mocked `ee_http_post_json` + `host()` spy enforcing explicit `spy_post_calls == 1` & `0` `host()` calls on every check (`14b`?`14d`), pre-transport blocking of CRLF header injection and `file://` URLs with explicit error checks (`14e`), and **direct `http_post` named-argument spy verification (`14f`)** restoring real `ee_http_post_json` and asserting `argn(2) == 6`, `follow == %f`, `verbose == %f`, `timeout == 15`, zero `cert` override, zero `?key=`, and `x-goog-api-key` header delivery.
-- **[`test_gui_workflow.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_gui_workflow.sce#L251-L290) (Check 7, +4 assertions):**
+- **[`test_gui_workflow.sce`](../../01_Source_Code/scilab_gui_app/test_gui_workflow.sce#L251-L290) (Check 7, +4 assertions):**
   - Verifies ordinary actions (`on_run_analysis`, `on_compare`, `on_walk_forward`, `on_run_backtest`, `on_strategy_changed`, `show_info_tab`) under GUI Mode B (`STOCKVISION_AI_KEY` set) invoke **0 `host()` and 0 `ee_http_post_json` calls**; verifies `on_explain()` invokes **0 `host()`** and **1 `ee_http_post_json`** with zero key in URL, status bar, `info_ai`, or `sv_ai_*` `TMPDIR` files.
 
 ---
@@ -102,10 +102,10 @@ We evaluated three candidate transports in Scilab `2026.1.0`:
 
 ## 7. Remaining Risks, Independent Review Notes & Git State
 
-- **Independent Review Alignment ([`INDEPENDENT_REVIEW_F2_GEMINI_CREDENTIAL_SECURITY.md`](file:///E:/Projects/StockVision/reports/audit/INDEPENDENT_REVIEW_F2_GEMINI_CREDENTIAL_SECURITY.md)):**
+- **Independent Review Alignment ([`INDEPENDENT_REVIEW_F2_GEMINI_CREDENTIAL_SECURITY.md`](INDEPENDENT_REVIEW_F2_GEMINI_CREDENTIAL_SECURITY.md)):**
   1. **Endpoint Trust & Allowlist Limitation (`L-2`):** `cfg.base_url` validates `http://` or `https://` scheme without pinning `https://` or an allowlisted host (`generativelanguage.googleapis.com`), allowing plaintext `http://` or `user@host` overrides if configured locally (including via `config/ai_config.json.example` when `ai_config.json` is absent). Follow-up hardening recommended.
   2. **Cookie Storage Correction (`L-3`):** Scilab's default `XConfiguration-web.xml` ships with `mode="2"` (Private cookies), so real `http_post` calls write `TMPDIR/cookies.txt` for server-set cookies even without manual preference changes. No API keys are written there (`0` `sv_ai_req.json` / `sv_ai_resp.txt` temp files).
   3. **Transport Regression Coverage (`14f` Fix):** Prior Group 14 mocked only `ee_http_post_json` and included 3 assertions that passed vacuously when `spy_post_calls == 0` on `42b12b6`; updated Group 14 now enforces explicit transport call counts and adds direct `http_post` named-argument spy verification (`14f` for `follow=%f`, `verbose=%f`, `timeout=15`, default peer-verifying `cert`). Still open: arbitrary non-empty charset acceptance (`L-7`), dropdown trigger while AI tab visible (`L-6`/F-13), and exact-match redaction only for >=4 chars (`L-4`).
-  4. **Twelve Data `http_get` query parameter (`?apikey=`):** In [`market_data_adapter.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/market_data_adapter.sce#L906-L914), Twelve Data requests still pass `&apikey=` via in-process `http_get(url)` (open security follow-up; excluded from F-2).
+  4. **Twelve Data `http_get` query parameter (`?apikey=`):** In [`market_data_adapter.sce`](../../01_Source_Code/scilab_gui_app/market_data_adapter.sce#L906-L914), Twelve Data requests still pass `&apikey=` via in-process `http_get(url)` (open security follow-up; excluded from F-2).
   5. **Live External Gemini Verification:** **NOT VERIFIED** — only Scilab transport stubs and `127.0.0.1` loopback HTTP/TLS tests were executed (zero live external Gemini requests made).
 - **Git State:** Branch `main` @ `42b12b6`; `git diff --cached --name-only` is **empty**; `git diff --check` exited `0`; nothing staged, committed, pushed, or deployed.

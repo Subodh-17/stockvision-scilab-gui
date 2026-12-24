@@ -181,11 +181,11 @@ The complete test suite was executed directly against **Scilab 2026.1.0 (Windows
 
 | Test Suite Script | Component Covered | Assertions | Failures | Exit Code |
 | :--- | :--- | :---: | :---: | :---: |
-| [`test_model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_model_engine.sce) | Core statistical models (LR, AR, ES, Naive), metrics, intervals, backtest, Theil U | 311 | 0 | 0 |
-| [`test_market_data_adapter.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_market_data_adapter.sce) | Twelve Data API, caching TTL, error sanitization, US/Indian equity schemas | 70 | 0 | 0 |
-| [`test_gui_workflow.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_gui_workflow.sce) | GUI widgets, callbacks, single-window invariant, tab switching, resets | 56 | 0 | 0 |
-| [`test_forecasting_phase2.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_forecasting_phase2.sce) | Ridge Regression (L2), 13 features, anti-leakage, 5-model comparison, walk-forward | 93 | 0 | 0 |
-| [`test_explanation_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_explanation_engine.sce) | **Phase 3 Explanation Assistant, snapshot generation, disagreement metrics, Theil U interpretation, prompt grounding, mocked AI response, network fallback, GUI tab state** | **83** | **0** | **0** |
+| [`test_model_engine.sce`](01_Source_Code/scilab_gui_app/test_model_engine.sce) | Core statistical models (LR, AR, ES, Naive), metrics, intervals, backtest, Theil U | 311 | 0 | 0 |
+| [`test_market_data_adapter.sce`](01_Source_Code/scilab_gui_app/test_market_data_adapter.sce) | Twelve Data API, caching TTL, error sanitization, US/Indian equity schemas | 70 | 0 | 0 |
+| [`test_gui_workflow.sce`](01_Source_Code/scilab_gui_app/test_gui_workflow.sce) | GUI widgets, callbacks, single-window invariant, tab switching, resets | 56 | 0 | 0 |
+| [`test_forecasting_phase2.sce`](01_Source_Code/scilab_gui_app/test_forecasting_phase2.sce) | Ridge Regression (L2), 13 features, anti-leakage, 5-model comparison, walk-forward | 93 | 0 | 0 |
+| [`test_explanation_engine.sce`](01_Source_Code/scilab_gui_app/test_explanation_engine.sce) | **Phase 3 Explanation Assistant, snapshot generation, disagreement metrics, Theil U interpretation, prompt grounding, mocked AI response, network fallback, GUI tab state** | **83** | **0** | **0** |
 | **Combined Regression Suite** | **Full End-to-End System Verification** | **613** | **0** | **0** |
 
 ---

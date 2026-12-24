@@ -38,7 +38,7 @@ ck(en(gui.btn_backtest) == "on" & en(gui.btn_export) == "on", "after analysis: R
 
 // Compare + walk-forward
 on_compare();
-ck(has(app_state.cmp) & size(app_state.cmp.M, 1) == 4, "Compare Models: 4-model comparison filled");
+ck(has(app_state.cmp) & size(app_state.cmp.M, 1) == 5 & or(app_state.cmp.labels == "Ridge"), "Compare Models: 5-model comparison filled (incl. Ridge)");
 ck(size(gui.ax_cmp.children, "*") >= 2, "Compare Models: comparison chart drawn in the main figure");
 on_walk_forward();
 ck(app_state.cmp.wf.n_used == 5, "Walk Forward: 5 folds used");
@@ -156,10 +156,22 @@ on_run_analysis();
 set(gui.dataset_popup, "value", 4); on_dataset_changed();
 ck(~has(app_state.data) & ~has(app_state.analysis), "live dropdown: clears stale synthetic data and analysis until Fetch Live");
 
-// 2. Compare (LR 4-model) -> switch to Ridge -> Walk Forward must not crash
+// 2. Compare ALWAYS evaluates all 5 models (Naive, LR, AR, ES, Ridge) regardless of selected model;
+//    switching models preserves app_state.cmp AND adopts valid analysis for the selected model.
 set(gui.dataset_popup, "value", 1); on_dataset_changed();
 set(gui.model_popup, "value", 1); on_model_changed();
 on_compare();
+ck(has(app_state.cmp) & size(app_state.cmp.M, 1) == 5 & or(app_state.cmp.labels == "Ridge"), ..
+   "5-model compare: selecting LR still evaluates all 5 models including Ridge");
+switch_ok = %t;
+exp_keys = ["LR", "AR", "ES", "RIDGE"];
+for mk_i = [2, 3, 4, 1]
+    set(gui.model_popup, "value", mk_i); on_model_changed();
+    if ~has(app_state.cmp) | size(app_state.cmp.M, 1) <> 5 | ~has(app_state.analysis) | app_state.analysis.model_type <> exp_keys(mk_i) then
+        switch_ok = %f;
+    end
+end
+ck(switch_ok, "5-model switch: LR->AR->ES->RIDGE->LR preserves 5-model comparison and valid selected analysis");
 set(gui.model_popup, "value", 4); on_model_changed();
 wf_ridge_ok = %t;
 try
@@ -167,7 +179,7 @@ try
 catch
     wf_ridge_ok = %f;
 end
-ck(wf_ridge_ok & has(app_state.cmp) & size(app_state.cmp.M, 1) == 5, "model switch -> Ridge Walk Forward: no crash, expands cleanly to 5 models");
+ck(wf_ridge_ok & has(app_state.cmp) & size(app_state.cmp.M, 1) == 5, "model switch -> Ridge Walk Forward: no crash, keeps all 5 models");
 
 // 3. Invalid edit field causes build_rep() to fail with clear validation message (not Unknown field)
 set(gui.ed_buy, "string", "not_a_number");

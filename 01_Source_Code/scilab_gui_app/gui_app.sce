@@ -622,7 +622,7 @@ endfunction
 function refresh_comparison()
     global gui app_state
     if ~has(app_state.cmp) then
-        set_list(gui.lb_cmp, ["No comparison yet.", " ", "Click Compare Models to evaluate Naive, LR, AR, ES (and Ridge)", ..
+        set_list(gui.lb_cmp, ["No comparison yet.", " ", "Click Compare Models to evaluate Naive, LR, AR, ES, and Ridge", ..
                               "on the same data, split and test window."]);
         set_list(gui.lb_wf, ["No walk-forward validation yet.", " ", "Click Walk Forward Validation (or Compare Models)."]);
     else
@@ -926,11 +926,23 @@ function on_model_changed()
     idx = get(gui.model_popup, "value");
     keys = ["LR", "AR", "ES", "RIDGE"];
     app_state.model_type = keys(idx);
-    if has(app_state.cmp) & ((app_state.model_type == "RIDGE") <> app_state.cmp.include_ridge) then
-        invalidate("all", "Model changed (comparison scope differs) -- click Run Analysis or Compare Models.");
-    else
-        invalidate("model", "Model changed -- click Run Analysis.");
+    if has(app_state.cmp) & isfield(app_state.cmp, "include_ridge") & app_state.cmp.include_ridge then
+        // All 5 models are already computed on the shared window: preserve comparison and valid analysis!
+        matches = find(app_state.cmp.keys == app_state.model_type);
+        if ~isempty(matches) then
+            [ok, p, msg] = read_params();
+            if ~ok then p = struct("buy", 0.5, "sell", -0.5); end
+            app_state.analysis = app_state.cmp.results(matches(1));
+            app_state.naive = app_state.cmp.results(1);
+            app_state.signal = make_signal(app_state.analysis, p);
+            app_state.bt = [];
+            app_state.ai_explanation = [];
+            refresh_all();
+            set_status("Switched to " + model_display_name(app_state.model_type) + " (5-model comparison preserved).", "ok");
+            return;
+        end
     end
+    invalidate("model", "Model changed -- click Run Analysis.");
 endfunction
 
 
@@ -1045,8 +1057,9 @@ function ensure_comparison()
         app_state.n_folds = nf;
         invalidate("cmp");
     end
-    include_ridge = (app_state.model_type == "RIDGE");
-    set_status("Training models and running walk-forward validation...");
+    // Always evaluate all 5 models (Naive, LR, AR, ES, Ridge) so Ridge never disappears across model selections
+    include_ridge = %t;
+    set_status("Training all 5 models and running walk-forward validation...");
     app_state.cmp = compare_models(app_state.data, app_state.split_ratio, lb, ES_ALPHA, ES_BETA, nf, include_ridge);
 endfunction
 
@@ -1285,10 +1298,14 @@ endfunction
 
 function on_about()
     show_dialog("About StockVision V3", ["StockVision V3 -- Quantitative Research & Forecasting Terminal (Scilab)."; ..
-        "Linear Regression, AR and Holt exponential smoothing vs a naive baseline,"; ..
-        "walk-forward validation and an illustrative backtest vs buy & hold."; " "; ..
-        "Features: Data-quality anomaly flags, exact 95% OLS prediction intervals,"; ..
-        "and dynamic quantitative research interpretation."; " "; ..
+        "5-model shared-window suite: Linear Regression, Ridge Regression (L2),"; ..
+        "AR(p) time-series, and Holt exponential smoothing vs Naive baseline."; ..
+        "Includes expanding-window walk-forward CV and lagged backtest vs buy & hold."; " "; ..
+        "Uncertainty & AI: Exact leverage-adjusted 95% Student-t PIs (LR, AR, Ridge),"; ..
+        "approximate +/-1.96 s_e bands (ES, Naive), Mode A offline quantitative briefing,"; ..
+        "and optional Mode B Google Gemini API explanation (header-only auth)."; " "; ..
+        "Security: Header-based auth with strict HTTPS host allowlists for Twelve Data"; ..
+        "(api.twelvedata.com) and Gemini (generativelanguage.googleapis.com)."; " "; ..
         "Educational research tool, not financial advice. Bundled data is synthetic."], "info");
 endfunction
 
@@ -1460,7 +1477,7 @@ mk_text("Model", LX, 0.796, LW, 0.020, %f, "left");
 gui.model_popup = uicontrol(gui.fig, "style", "popupmenu", ..
     "string", "Linear Regression|AR Time-Series|Exponential Smoothing|Ridge Regression (L2)", ..
     "units", "normalized", "position", [LX 0.768 LW 0.026], "fontsize", 11, "fontname", "Segoe UI", "value", 1, ..
-    "callback", "on_model_changed()", "tooltipstring", "Model analysed by Run Analysis and Run Backtest");
+    "callback", "on_model_changed()", "tooltipstring", "Model analysed by Run Analysis and Run Backtest (Compare always runs all 5 models)");
 
 mk_head("PARAMETERS", LX, 0.736, LW);
 mk_text("Train / test split", LX, 0.712, LW, 0.020, %f, "left");
@@ -1493,7 +1510,7 @@ mk_head("ACTIONS & AI INSIGHTS", LX, 0.352, LW);
 gui.btn_run = mk_button("Run Analysis", LX, 0.306, LW, "on_run_analysis()", "Fit the selected model and evaluate it on the test window", 0.034);
 gui.btn_compare = mk_button("Compare Models", LX, 0.268, LW, "on_compare()", "Naive vs LR vs AR vs ES vs Ridge on the same window, with ranking", 0.034);
 gui.btn_backtest = mk_button("Run Backtest", LX, 0.230, LW, "on_run_backtest()", "Trade the model signals vs buy & hold (needs Run Analysis)", 0.034);
-gui.btn_wf = mk_button("Walk Forward Validation", LX, 0.192, LW, "on_walk_forward()", "Expanding-window validation over several chronological folds", 0.034);
+gui.btn_wf = mk_button("Walk Forward Validation", LX, 0.192, LW, "on_walk_forward()", "Expanding-window CV for all 5 models (Naive, LR, AR, ES, Ridge)", 0.034);
 gui.ai_mode_popup = uicontrol(gui.fig, "style", "popupmenu", ..
     "string", "Offline (Deterministic)|AI Assistant (Cloud)", ..
     "units", "normalized", "position", [LX 0.158 LW 0.026], "fontsize", 10, "fontname", "Segoe UI", "value", 1, ..

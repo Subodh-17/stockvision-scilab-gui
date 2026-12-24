@@ -14,7 +14,7 @@ I built StockVision as an interactive Scilab desktop application for stock-marke
 - Ingests market data (US & Indian stocks via Twelve Data API when configured), prepackaged offline mock feeds, bundled synthetic datasets, or custom CSV files, validating OHLCV integrity, flagging anomalies (price spikes >50%, zero volume, date gaps >14 days), and preserving full provider provenance.
 - Fits **Linear Regression**, **Ridge Regression (L2)**, an **AR (autoregressive)** time-series model, and **Holt exponential smoothing**, alongside a **naive last-value baseline**.
 - Generates exact **95% prediction intervals** incorporating residual variance and feature leverage for next-step forecasts (plus approximate residual bands for Holt ES).
-- Evaluates all models on one shared chronological test window (4 models by default, or all 5 including Ridge L2) with RMSE, MAE, MAPE (zero-price safe), $R^2$, directional accuracy, Theil's $U_1$ and $U_2$, and sample power counters.
+- Evaluates all **5 models** consistently on one shared chronological test window (Naive, LR, AR, ES, and Ridge L2) with RMSE, MAE, MAPE (zero-price safe), $R^2$, directional accuracy, Theil's $U_1$ and $U_2$, and sample power counters.
 - Runs expanding-window **walk-forward validation** across multiple folds, tracking fold RMSE standard deviation and total evaluated observations.
 - Synthesizes a **dynamic quantitative research interpretation** covering benchmark rankings, naive comparison, directional timing, sample power, and methodological caveats.
 - Backtests strategy signals with a one-day execution lag, configurable transaction costs, and slippage against a **buy-and-hold** benchmark over the same period, reporting return, drawdown, Sharpe, Calmar ratio, market exposure %, and cumulative costs paid.
@@ -44,7 +44,7 @@ Everything is core Scilab, with no toolboxes and no external dependencies:
 | Exponential smoothing | Holt linear trend, level + trend, fixed alpha = 0.3, beta = 0.1 (not fitted) | closing prices |
 | Naive baseline | Forecast for tomorrow = today's close | closing price |
 
-AR and Ridge are linear models. They are **not** LSTMs and not neural networks, and StockVision uses no external black-box AI service. Press **Model Info** in the app for each model's purpose, equations, assumptions and limitations.
+AR and Ridge are linear models. They are **not** LSTMs and not neural networks. Forecasting and Mode A briefings run 100% offline with zero external AI calls; optional **Mode B** natural-language explanations call Google Gemini (`generativelanguage.googleapis.com`) only when explicitly configured with an API key. Press **Model Info** in the app for each model's purpose, equations, assumptions and limitations.
 
 **Defensible Forecast Uncertainty (Exact 95% Prediction Intervals):**
 Rather than arbitrary heuristic percentage bands, StockVision computes exact 95% prediction intervals for next-day forecasts:
@@ -83,7 +83,7 @@ Code layout: `model_engine.sce` holds all modelling, uncertainty estimation, dyn
 
 # 7. Evaluation methodology
 
-- **Common window.** Every model (LR, AR, ES, naive) is trained on calendar rows `1..split_cal` and tested on rows `split_cal+1..n`. The same dataset, split, target and metrics apply to all four. (Version 1 gave LR/AR/ES slightly different windows because warm-up rows were dropped before splitting; this is fixed.)
+- **Common window.** Every model (Naive, LR, AR, ES, and Ridge L2) is trained on calendar rows `1..split_cal` and tested on rows `split_cal+1..n`. The same dataset, split, target and metrics apply to all five models in the GUI, report generator, and exports. (Switching the selected model in the GUI preserves the 5-model comparison and valid selected-model analysis; Ridge never disappears.)
 - **Metrics.** RMSE, MAE, MAPE (zero prices excluded), R^2, and **directional accuracy**: the share of days where the predicted move has the same sign as the actual move (zero-move days excluded; the naive forecast never moves, so it has no direction score and shows n/a).
 - **Baseline check.** Each model's RMSE is compared with the naive RMSE and reported as "beats" or "does NOT beat" with the percentage difference.
 - **Ranking.** Mean rank over six metrics (test RMSE, MAE, MAPE, direction accuracy, walk-forward RMSE, walk-forward MAE); ties broken by walk-forward RMSE, then test RMSE. R^2 is displayed but not ranked separately because on a single window it orders models exactly like RMSE. If the top two StockVision models differ by under 1% RMSE the panel flags a near-tie. The ranking text is generated from the computed numbers; nothing is hard-coded.
@@ -136,7 +136,8 @@ Settings: 80/20 split, AR lookback 10, ES alpha 0.3 / beta 0.1, 5 folds. Lower R
 # 11. Limitations
 
 - Real market data feeds (Twelve Data free tier) provide 15-minute delayed or end-of-day daily bars (8 API credits/min). Prepackaged offline mock feeds and synthetic benchmarks are provided for offline testing. Live external API requests to Twelve Data (`api.twelvedata.com`) and Google Gemini (`generativelanguage.googleapis.com`) are **not** executed by the offline verification suites (verified via mocked transports and `127.0.0.1` loopback HTTP tests). Educational research tool, **not investment advice**.
-- Both external HTTP integrations pass credentials strictly in HTTP headers (`Authorization: apikey` for Twelve Data via native `http_get` with trusted host allowlist `https://api.twelvedata.com`, and `x-goog-api-key` for Google Gemini Mode B via native `http_post`); no API keys are placed in URL query strings.
+- Both external HTTP integrations pass credentials strictly in HTTP headers (`Authorization: apikey` for Twelve Data via native `http_get` with strict HTTPS allowlist `https://api.twelvedata.com`, and `x-goog-api-key` for Google Gemini Mode B via native `http_post` with strict HTTPS allowlist `https://generativelanguage.googleapis.com`); loopback HTTP is disabled by default behind an explicit test-only flag and no API keys are placed in URL query strings.
+- CSV exports distinguish genuine leverage-adjusted 95% Student's *t* prediction intervals (`Prediction_Interval_95_Low/High` for LR, AR, Ridge) from approximate residual/baseline bands (`Rough_Band_Low/High_NOT_a_true_prediction_interval` for ES, Naive) via an explicit `Interval_Type` row, with zero duplicate or conflicting rows.
 - One fixed train/test split for the headline metrics; walk-forward uses five folds on 300 rows (automatic reduction when shorter).
 - The AR lookback and ES alpha/beta are user-chosen or fixed, not tuned; LR uses all 12 features with no regularization; Ridge L2 uses fixed $\lambda = 1.0$.
 - The backtest covers a short window (typically 60 days), is long/cash only, and omits bid/ask spread, partial fills, intraday moves and market impact. Annualized figures from short windows are extrapolations.

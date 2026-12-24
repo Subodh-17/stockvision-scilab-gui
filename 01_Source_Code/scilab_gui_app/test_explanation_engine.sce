@@ -539,6 +539,64 @@ assert_true(hp_calls == 1 & strindex(hp_url, dummy_adv_key) == [] & strindex(hp_
             or(hp_hdrs == ("x-goog-api-key: " + dummy_adv_key)), ..
             "Native http_post receives URL without ?key= and key strictly in x-goog-api-key header");
 
+// 14g. Gemini endpoint allowlist (HTTPS generativelanguage.googleapis.com only; loopback test-only opt-in)
+hp_calls = 0; spy_host_calls = 0;
+cyrillic_g = "https://" + ascii([208, 176]) + "generativelanguage.googleapis.com/v1beta/models";
+bad_ee_urls = [
+    "http://generativelanguage.googleapis.com/v1beta/models";
+    "https://generativelanguage.googleapis.com:8443/v1beta/models";
+    "https://generativelanguage.googleapis.com/v1beta/evil";
+    "https://generativelanguage.googleapis.com.evil.invalid/v1beta/models";
+    "https://evil-generativelanguage.googleapis.com/v1beta/models";
+    "https://evil.invalid/v1beta/models";
+    "https://generativelanguage.googleapis.com./v1beta/models";
+    "https://generativelanguage.googleapis.com@evil.invalid/v1beta/models";
+    "https://generativelanguage.googleapis.com/v1beta/models?foo=bar";
+    "https://generativelanguage.googleapis.com/v1beta/models#frag";
+    "https://generativelanguage.googleapis.com/v1beta/../v1/models";
+    "https://generativelanguage.googleapis.com/v1beta/models\evil";
+    cyrillic_g;
+    "http://127.0.0.1:18080/v1beta/models";
+    "http://localhost:18080/v1beta/models"
+];
+for ei = 1:size(bad_ee_urls, 1)
+    [eu_bad, eok_bad, eerr_bad] = ee_validate_base_url(bad_ee_urls(ei));
+    cfg_ebad = cfg_adv;
+    cfg_ebad.base_url = bad_ee_urls(ei);
+    [le_b, se_b, me_b] = ee_generate_ai_explanation(snap_adv, cfg_ebad);
+    assert_true(~eok_bad & me_b == "FALLBACK_TO_OFFLINE" & hp_calls == 0 & spy_host_calls == 0, ..
+                msprintf("14g[%02d]. Rejects hostile/disallowed Gemini base URL pre-transport (%s)", ei, bad_ee_urls(ei)));
+end
+
+// Positive Gemini production URLs (default and :443, /v1beta/models and /v1/models)
+[eu_ok1, ok1_e] = ee_validate_base_url("https://generativelanguage.googleapis.com/v1beta/models");
+[eu_ok2, ok2_e] = ee_validate_base_url("https://generativelanguage.googleapis.com:443/v1beta/models/");
+[eu_ok3, ok3_e] = ee_validate_base_url("https://generativelanguage.googleapis.com/v1/models");
+assert_true(ok1_e & eu_ok1 == "https://generativelanguage.googleapis.com/v1beta/models" & ..
+            ok2_e & eu_ok2 == "https://generativelanguage.googleapis.com/v1beta/models" & ..
+            ok3_e & eu_ok3 == "https://generativelanguage.googleapis.com/v1/models", ..
+            "14g_ok. Accepts exact HTTPS generativelanguage.googleapis.com (/v1beta/models, :443, /v1/models)");
+
+// Loopback allowed ONLY with explicit allow_loopback_base_url=%t; malformed ports rejected; JSON config cannot enable it
+[eu_lb1, ok_lb1, er_lb1, is_lb1] = ee_validate_base_url("http://127.0.0.1:18080/v1beta/models", %t);
+[eu_lb_bad1, ok_lb_bad1] = ee_validate_base_url("http://127.0.0.1:80.evil.invalid/v1beta/models", %t);
+[eu_lb_bad2, ok_lb_bad2] = ee_validate_base_url("http://localhost:99999/v1beta/models", %t);
+[eu_lb_bad3, ok_lb_bad3] = ee_validate_base_url("http://127.0.0.1:0/v1beta/models", %t);
+tmp_ai_lb = TMPDIR + filesep() + "test_ee_lb_cfg.json";
+mputl("{""provider"":""gemini"",""api_key"":""AI_TEST_LB_KEY_123"",""base_url"":""http://127.0.0.1:18080/v1beta/models"",""allow_loopback_base_url"":true}", tmp_ai_lb);
+cfg_ai_lb = ee_load_config(tmp_ai_lb);
+mdelete(tmp_ai_lb);
+[l_ailb, s_ailb, m_ailb] = ee_generate_ai_explanation(snap_adv, cfg_ai_lb);
+assert_true(ok_lb1 & is_lb1 & ~ok_lb_bad1 & ~ok_lb_bad2 & ~ok_lb_bad3 & ..
+            ~cfg_ai_lb.allow_loopback_base_url & m_ailb == "FALLBACK_TO_OFFLINE" & hp_calls == 0, ..
+            "14h. Gemini loopback requires explicit test flag, rejects malformed ports, and ignores JSON allow_loopback_base_url:true");
+
+// Invalid model path traversal/slash rejected before transport
+cfg_badm = cfg_adv; cfg_badm.model = "gemini-1.5-flash/../../evil";
+[l_bm, s_bm, m_bm] = ee_generate_ai_explanation(snap_adv, cfg_badm);
+assert_true(m_bm == "FALLBACK_TO_OFFLINE" & hp_calls == 0, ..
+            "14i. Rejects slash/traversal characters in Gemini model name before transport");
+
 // Restore original explanation_engine.sce and builtin host/http_post
 clear http_post host;
 exec(APP_DIR + "explanation_engine.sce", -1);

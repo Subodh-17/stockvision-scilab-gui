@@ -39,12 +39,14 @@ def check_header_auth_and_no_live_secrets() -> list[str]:
     mda = (APP_DIR / "market_data_adapter.sce").read_text(encoding="utf-8")
     if 'headers_vec = ["Authorization: apikey " + cfg.api_key]' not in mda:
         errors.append("market_data_adapter.sce missing Authorization: apikey header construction")
-    if "function [base_u, url_err] = mda_validate_base_url" not in mda:
-        errors.append("market_data_adapter.sce missing mda_validate_base_url HTTPS allowlist")
+    if "function [base_u, ok_url, url_err, is_loopback] = mda_validate_base_url(raw_url, allow_loopback)" not in mda:
+        errors.append("market_data_adapter.sce missing hardened mda_validate_base_url(raw_url, allow_loopback) HTTPS allowlist")
 
     ee = (APP_DIR / "explanation_engine.sce").read_text(encoding="utf-8")
     if '"x-goog-api-key: " + api_key_str' not in ee:
         errors.append("explanation_engine.sce missing x-goog-api-key header construction")
+    if "function [base_u, ok_url, url_err, is_loopback] = ee_validate_base_url(raw_url, allow_loopback)" not in ee:
+        errors.append("explanation_engine.sce missing hardened ee_validate_base_url(raw_url, allow_loopback) HTTPS allowlist")
 
     # Detect URL query-string credential construction across non-test Scilab scripts (case-insensitive).
     url_cred_re = re.compile(
@@ -135,8 +137,39 @@ def check_doc_links_and_paths() -> list[str]:
     errors = []
     link_re = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
     machine_path_re = re.compile(r"(?i)(?:file:///|[A-Za-z]:[/\\](?:Projects|Users|soc|work|repos?)(?:[/\\]|$))")
-    for doc_name in ("README.md", "CURRENT_STATUS.md"):
-        doc = REPO_ROOT / doc_name
+    untracked_known = {
+        "reports/audit/FINAL_PRE_PUBLICATION_INDEPENDENT_REVIEW.md",
+        "reports/audit/GITHUB_PUBLICATION_REPORT.md",
+        "reports/audit/PUBLICATION_MANIFEST_RECONCILIATION.md",
+    }
+    strict_machine_docs = {"README.md", "CURRENT_STATUS.md"}
+    doc_targets = [REPO_ROOT / "README.md", REPO_ROOT / "CURRENT_STATUS.md"]
+    for p in sorted(REPO_ROOT.glob("PHASE*.md")):
+        doc_targets.append(p)
+    reports_dir = REPO_ROOT / "reports" / "audit"
+    if reports_dir.is_dir():
+        tracked_reports: set[str] | None = None
+        if (REPO_ROOT / ".git").exists():
+            try:
+                import subprocess
+                out = subprocess.check_output(
+                    ["git", "-C", str(REPO_ROOT), "ls-files", "reports/audit/*.md"],
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                )
+                tracked_reports = {ln.strip().replace("\\", "/") for ln in out.splitlines() if ln.strip()}
+            except Exception:
+                tracked_reports = None
+        for p in sorted(reports_dir.glob("*.md")):
+            rel_p = p.relative_to(REPO_ROOT).as_posix()
+            if tracked_reports is not None:
+                if rel_p in tracked_reports:
+                    doc_targets.append(p)
+            elif rel_p not in untracked_known:
+                doc_targets.append(p)
+
+    for doc in doc_targets:
+        doc_name = doc.relative_to(REPO_ROOT).as_posix()
         if not doc.is_file():
             errors.append(f"Missing documentation file: {doc_name}")
             continue
@@ -147,8 +180,10 @@ def check_doc_links_and_paths() -> list[str]:
                 continue
             if in_fence:
                 continue
-            if machine_path_re.search(line):
+            if doc_name in strict_machine_docs and machine_path_re.search(line):
                 errors.append(f"Machine-specific local path or file:// URI in {doc_name}:{idx}")
+            elif re.search(r"(?i)file:///", line):
+                errors.append(f"Non-portable file:// URI in {doc_name}:{idx}")
             for m in link_re.finditer(line):
                 target = m.group(1).strip().split()[0]
                 if target.startswith(("http://", "https://", "mailto:", "#")):
