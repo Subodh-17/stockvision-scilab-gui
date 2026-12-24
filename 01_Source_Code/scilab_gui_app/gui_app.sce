@@ -431,6 +431,7 @@ function draw_equity_chart()
     ax = gui.ax_eq;
     if ~has(app_state.bt) then
         clear_axes(ax, gui.ph_eq, "No backtest yet - click Run Backtest");
+        set(gui.key_eq, "string", "");
         return
     end
     bt = app_state.bt; r = app_state.analysis; d = app_state.data;
@@ -439,22 +440,23 @@ function draw_equity_chart()
     x = (1:n)';
     plot(x, bt.buyhold_value); style_last([100 116 139], 2, 1);
     plot(x, bt.strategy_value); style_last([16 149 74], 2.5, 1);
-    labels = ["Buy & hold", "StockVision strategy"];   // creation order
+    // Key goes above the plot: a legend inside it hides trades on some datasets.
+    key = "<html>&nbsp;" + key_span("#64748b", "&#9472; Buy &amp; hold") + "&nbsp;&nbsp; " + key_span("#10954a", "&#9472; Strategy");
     pos = bt.position; prev = [0; pos(1:$-1)];
     buys = find(pos == 1 & prev == 0); sells = find(pos == 0 & prev == 1);
     if ~isempty(buys) then
         plot(buys, bt.strategy_value(buys), "^");
         e = gce(); e.children(1).mark_background = color(34, 197, 94); e.children(1).mark_foreground = color(20, 83, 45);
-        e.children(1).mark_size = 8; labels = [labels, "BUY executed"];
+        e.children(1).mark_size = 8; key = key + "&nbsp;&nbsp; " + key_span("#16a34a", "&#9650; BUY");
     end
     if ~isempty(sells) then
         plot(sells, bt.strategy_value(sells), "v");
         e = gce(); e.children(1).mark_background = color(239, 68, 68); e.children(1).mark_foreground = color(127, 29, 29);
-        e.children(1).mark_size = 8; labels = [labels, "SELL executed"];
+        e.children(1).mark_size = 8; key = key + "&nbsp;&nbsp; " + key_span("#dc2626", "&#9660; SELL");
     end
     allv = [bt.strategy_value; bt.buyhold_value];
     span = max(allv) - min(allv) + 1e-9;
-    ax.data_bounds = [1, min(allv) - 0.08 * span; n, max(allv) + 0.36 * span];
+    ax.data_bounds = [1, min(allv) - 0.08 * span; n, max(allv) + 0.08 * span];
     ax.tight_limits = "on";
     ax.font_size = 2;
     eq_idx = unique(round(linspace(1, n, 4)));
@@ -466,7 +468,7 @@ function draw_equity_chart()
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
     ax.y_label.text = "Value (" + cur_unit + ")"; ax.x_label.text = "";
     ax.y_label.font_size = 2;
-    lg = legend(labels, "in_upper_left"); lg.font_size = 2;
+    set(gui.key_eq, "string", key + "</html>");
     ax.margins = [0.17, 0.06, 0.05, 0.20];
 endfunction
 
@@ -1590,7 +1592,11 @@ gui.strip = uicontrol(gui.fig, "style", "text", "string", "  Backtest summary: n
     "fontsize", 13, "fontweight", "bold", "fontname", "Segoe UI", "horizontalalignment", "left");
 
 // Row C: equity chart + backtest summary (widened) + walk-forward (all 5 models)
-[gui.ax_eq, gui.head_eq] = mk_axes_panel("BACKTEST: EQUITY CURVE", RX, 0.044, 0.256, 0.268);
+gui.head_eq = mk_head("BACKTEST: EQUITY CURVE", RX, 0.044 + 0.268 - HEAD_H, 0.256);
+gui.key_eq = uicontrol(gui.fig, "style", "text", "string", "", "units", "normalized", ..
+    "position", [RX 0.044 + 0.268 - HEAD_H - 0.024 0.256 0.024], "backgroundcolor", [1 1 1], "fontsize", 11, ..
+    "horizontalalignment", "left");
+gui.ax_eq = make_axes(RX, 0.044, 0.256, 0.268 - HEAD_H - 0.024);
 [gui.lb_bt, gui.head_bt] = mk_list_panel("BACKTEST SUMMARY (vs B&H)", 0.464, 0.044, 0.220, 0.268);
 [gui.lb_wf, gui.head_wf] = mk_list_panel("WALK-FORWARD VALIDATION", 0.688, 0.044, 0.304, 0.268);
 

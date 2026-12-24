@@ -533,6 +533,15 @@ assert_true(strindex(san_p33, k_p33) == [] & strindex(convstr(san_p33, "l"), con
             strindex(san_p33, part(k_p33, 1:9)) == [], ..
             "P3-3. ee_sanitize_error masks raw, lower-case, JSON-escaped, percent-encoded, and partial keys");
 
+// A key that also appears inside the mask text must not loop forever (a regression hangs here)
+self_ok = %t;
+for k_self = ["API_KEY", "MASKED_API_KEY"]
+    san_self = ee_sanitize_error("bad " + k_self + " end", k_self);
+    self_ok = self_ok & strindex(san_self, "***MASKED_API_KEY***") <> [] & part(san_self, 1:4) == "bad " & length(san_self) < 500;
+end
+assert_true(self_ok & ee_mask_ci("xKeyKEYkey", "key") == "x" + strcat(repmat("***MASKED_API_KEY***", 1, 3)), ..
+            "Masking is single-pass: a key contained in the mask text terminates");
+
 // P2-8: Consensus excludes Naive baseline so 4/4 agreeing statistical models report Strong Bullish Consensus
 d_c4 = struct("n", 10, "dates", ["2025-01-01";"2025-01-10"], "close", (91:100)');
 m0_c4 = struct("rmse", 1, "mae", 1, "mape", 1, "r2", 0, "dir_acc", 50);

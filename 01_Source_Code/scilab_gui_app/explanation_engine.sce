@@ -182,6 +182,19 @@ function cfg = ee_load_config(custom_path)
 endfunction
 
 
+function out = ee_mask_ci(msg, needle)
+    // Case-insensitive masking in one pass. It must not rescan its own output:
+    // the mask can contain the key text (e.g. a key set to "API_KEY").
+    out = ""; cursor = 1;
+    for p0 = strindex(convstr(msg, "l"), convstr(needle, "l"))
+        if p0 < cursor then continue; end
+        out = out + part(msg, cursor:p0-1) + "***MASKED_API_KEY***";
+        cursor = p0 + length(needle);
+    end
+    out = out + part(msg, cursor:length(msg));
+endfunction
+
+
 function clean_msg = ee_sanitize_error(err_raw, api_key)
     // Sanitizes error messages by masking API keys, header tokens, and secrets
     // before displaying in GUI controls, logs, or exported reports.
@@ -220,13 +233,7 @@ function clean_msg = ee_sanitize_error(err_raw, api_key)
             // Case-insensitive match for length >= 6
             klen = length(key_trimmed);
             if klen >= 6 then
-                needle_l = convstr(key_trimmed, "l");
-                pos_ci = strindex(convstr(clean_msg, "l"), needle_l);
-                while ~isempty(pos_ci)
-                    p0 = pos_ci(1);
-                    clean_msg = part(clean_msg, 1:p0-1) + "***MASKED_API_KEY***" + part(clean_msg, p0+klen:$);
-                    pos_ci = strindex(convstr(clean_msg, "l"), needle_l);
-                end
+                clean_msg = ee_mask_ci(clean_msg, key_trimmed);
             end
             // JSON-escaped slash representation
             if strindex(key_trimmed, "/") <> [] then
@@ -242,13 +249,7 @@ function clean_msg = ee_sanitize_error(err_raw, api_key)
             if ~isdef("mda_sanitize_error") & klen >= 8 then
                 for flen = min(klen - 1, 64):-1:8
                     for frag = [part(key_trimmed, 1:flen), part(key_trimmed, klen-flen+1:klen)]
-                        fl_l = convstr(frag, "l");
-                        pf = strindex(convstr(clean_msg, "l"), fl_l);
-                        while ~isempty(pf)
-                            p0 = pf(1);
-                            clean_msg = part(clean_msg, 1:p0-1) + "***MASKED_API_KEY***" + part(clean_msg, p0+flen:$);
-                            pf = strindex(convstr(clean_msg, "l"), fl_l);
-                        end
+                        clean_msg = ee_mask_ci(clean_msg, frag);
                     end
                 end
             end

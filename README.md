@@ -160,13 +160,13 @@ Tests (Scilab `2026.1.0` headless/GUI suites; run in an isolated copy without pr
 - **Market data adapter tests (188 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_market_data_adapter.sce`
   - Linux: `scilab-cli -nb -f test_market_data_adapter.sce`
-- **Phase 3 Explanation Assistant suite (126 checks):**
+- **Phase 3 Explanation Assistant suite (127 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_explanation_engine.sce`
   - Linux: `scilab-cli -nb -f test_explanation_engine.sce`
 - **Phase 2 Ridge Forecasting & Validation suite (93 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_forecasting_phase2.sce`
   - Linux: `scilab-cli -nb -f test_forecasting_phase2.sce`
-- **GUI workflow test (93 checks):**
+- **GUI workflow test (94 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_gui_workflow.sce`
   - Linux: `xvfb-run -a scilab -nb -f test_gui_workflow.sce`
 - **Phase 5 Statistical Integrity suite (52 clean-room checks):**
@@ -225,11 +225,11 @@ To fetch live daily OHLCV bars from Twelve Data (US stocks like `AAPL`, `MSFT` a
 
 - **Headless Engine tests (`test_model_engine.sce`): 408 checks, 0 failures** across OLS, AR(p) two-tier adequacy/rank guards, Holt ES, Ridge, calendar serials (`iso_to_days`), signals, backtesting, intervals, and exports.
 - **Market Data Adapter tests (`test_market_data_adapter.sce`): 188 checks, 0 failures** covering API parsing, cache provenance, path sanitization, error redaction, cross-CWD config resolution, deterministic precedence (`env > JSON > .env`), placeholder/malformed JSON diagnostics, and model integration (offline/mocked `http_get`; live Twelve Data HTTP calls not executed).
-- **Phase 3 Explanation Assistant suite (`test_explanation_engine.sce`): 126 checks, 0 failures** verifying structured snapshots, disagreement metrics, prompt grounding, native `http_post` + `x-goog-api-key` header transport, `follow=%f`/`verbose=%f` flags, Mode A fallback, and redaction (offline/mocked transport; loopback verified separately; live Google Gemini HTTP calls not executed).
+- **Phase 3 Explanation Assistant suite (`test_explanation_engine.sce`): 127 checks, 0 failures** verifying structured snapshots, disagreement metrics, prompt grounding, native `http_post` + `x-goog-api-key` header transport, `follow=%f`/`verbose=%f` flags, Mode A fallback, and redaction (offline/mocked transport; loopback verified separately; live Google Gemini HTTP calls not executed).
 - **Phase 2 Ridge Forecasting & Validation suite (`test_forecasting_phase2.sce`): 93 checks, 0 failures** verifying 13 features, anti-leakage invariants, Tikhonov conditioning, leverage-adjusted intervals, 5-model comparison, 5-model walk-forward, and multi-market fixtures.
-- **GUI workflow test (`test_gui_workflow.sce`): 93 checks, 0 failures**, driving live `uicontrol` callbacks, mocked market-data fetch, non-disruptive config diagnostics, AI Mode B call isolation, tab switching, and single-window graphics contexts.
+- **GUI workflow test (`test_gui_workflow.sce`): 94 checks, 0 failures**, driving live `uicontrol` callbacks, mocked market-data fetch, non-disruptive config diagnostics, AI Mode B call isolation, tab switching, and single-window graphics contexts.
 - **Phase 5 Statistical Integrity suite (`test_statistical_integrity_phase5.sce`):** **54 checks, 0 failures** with local cached market data present; **52 passed, 0 failed, 1 skipped** on a freshly cloned cacheless checkout (`AAPL` cache checks cleanly skip when `cache/` is absent).
-- **Unit test suite total:** **960 passed, 1 skipped, 0 failed** in clean-room checkout across 6 independent suites; permanent harnesses in `reports/audit/harness/` record `85/85` on `repro_gui.sce` and `132/132` on `repro_engine.sce` (see [`reports/audit/PUBLICATION_TEST_RESULTS.md`](reports/audit/PUBLICATION_TEST_RESULTS.md)).
+- **Unit test suite total:** **962 passed, 1 skipped, 0 failed** in clean-room checkout across 6 independent suites; permanent harnesses in `reports/audit/harness/` record `85/85` on `repro_gui.sce` and `132/132` on `repro_engine.sce` (see [`reports/audit/PUBLICATION_TEST_RESULTS.md`](reports/audit/PUBLICATION_TEST_RESULTS.md)).
 - **Dedicated benchmark workflow:** `run_reproducible_benchmark.sce` (**95 passed, 0 failed**, cached repo mode) and `tools/test_benchmark_nocache.sce` (**91 passed, 0 failed**, 5 offline datasets).
 - **Release gate verification (`tools/verify_e2e_release.sce`):** **54 passed, 0 failed, 0 skipped** in cached mode; **52 passed, 0 failed, 2 skipped** in clean-room (`STOCKVISION_NO_CACHE=1`) mode.
 - Determinism: Repeated identical runs produce bit-for-bit identical predictions, offline explanations, and equity curves (`norm == 0`).

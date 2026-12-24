@@ -267,6 +267,10 @@ set(gui.dataset_popup, "value", 1); on_dataset_changed();
 set(gui.model_popup, "value", 1); on_model_changed();
 on_run_analysis(); on_compare(); on_run_backtest();
 ck(has(app_state.bt), "P2-7 setup: backtest populated before model switch");
+eq_types = []; for eq_c = gui.ax_eq.children, eq_types = [eq_types, eq_c.type]; end
+eq_b = gui.ax_eq.data_bounds; eq_v = [app_state.bt.strategy_value; app_state.bt.buyhold_value];
+ck(~or(eq_types == "Legend") & strindex(get(gui.key_eq, "string"), "Strategy") <> [] & min(eq_v) > eq_b(1, 2) & max(eq_v) < eq_b(2, 2), ..
+   "Equity chart: key sits above the plot, so no legend can hide curves or trades");
 set(gui.model_popup, "value", 4); on_model_changed();
 ck(~has(app_state.bt) & has(app_state.cmp) & has(app_state.analysis) & app_state.analysis.model_type == "RIDGE", ..
    "P2-7 GUI: switching models after comparison clears stale backtest while preserving 5-model cmp");
