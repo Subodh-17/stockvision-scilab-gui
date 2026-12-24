@@ -72,7 +72,7 @@ mprintf("\n--- Group 1: Configuration Management & Credential Security ---\n");
 
 cfg_def = ee_default_config();
 assert_equal(cfg_def.provider, "gemini", "Default provider is gemini");
-assert_equal(cfg_def.model, "gemini-1.5-flash", "Default model is gemini-1.5-flash");
+assert_equal(cfg_def.model, "gemini-3.5-flash-lite", "Default model is gemini-3.5-flash-lite");
 assert_equal(cfg_def.timeout_seconds, 15, "Default timeout is 15 seconds");
 assert_equal(cfg_def.fallback_to_offline, %t, "Fallback to offline enabled by default");
 
@@ -257,10 +257,20 @@ snap_aapl = ee_build_snapshot(d_aapl, r_aapl, nv_aapl, [], [], [], params);
 assert_equal(snap_aapl.symbol, "AAPL", "Market symbol AAPL preserved in snapshot");
 assert_equal(snap_aapl.exchange, "NASDAQ", "Exchange NASDAQ preserved in snapshot");
 assert_equal(snap_aapl.currency, "USD", "Currency USD preserved in snapshot");
-assert_equal(snap_aapl.provider, "Twelve Data", "Provider Twelve Data preserved in snapshot");
+assert_equal(snap_aapl.provider, "StockVision Mock (synthetic)", "Mock fixture is not attributed to Twelve Data in snapshot");
 lines_aapl = ee_generate_offline_explanation(snap_aapl);
 text_aapl = strcat(lines_aapl, " ");
-assert_true(strindex(text_aapl, "Twelve Data") <> [], "Twelve Data attribution in briefing");
+assert_true(strindex(text_aapl, "StockVision Mock") <> [] & strindex(text_aapl, "Twelve Data") == [], "Briefing on mock data names the mock, never Twelve Data");
+
+// ES carries a residual band only: briefing and AI prompt must not claim a 95% prediction interval
+r_es_b = run_model(d_aapl, "ES", round(d_aapl.n * 0.8), 10, 0.3, 0.1);
+snap_es_b = ee_build_snapshot(d_aapl, r_es_b, nv_aapl, [], [], [], params);
+text_es_b = strcat(ee_generate_offline_explanation(snap_es_b), " ");
+assert_true(strindex(text_es_b, "NOT a true prediction interval") <> [] & strindex(text_es_b, "95 out of") == [] & ..
+            strindex(text_es_b, "95% Forecast Band") == [] & strindex(text_es_b, "95% nominal") == [], ..
+            "ES briefing describes an approximate band, not a 95% prediction interval");
+assert_true(strindex(ee_build_grounding_prompt(snap_es_b), "NOT a 95% prediction interval") <> [], "ES grounding prompt labels the band as approximate");
+assert_true(strindex(text_aapl, "95% Forecast Band") <> [] & strindex(text_aapl, "95% nominal") <> [], "Ridge briefing keeps its 95% prediction interval wording");
 
 
 // ============================================================================
@@ -447,6 +457,9 @@ function [rv, hc] = ee_http_post_json(u, h, b, tmo)
     elseif spy_mode == "429" then
         rv = struct("error", struct("message", "Rate limit"));
         hc = 429;
+    elseif spy_mode == "404" then
+        rv = struct("error", struct("message", "model not found"));
+        hc = 404;
     elseif spy_mode == "403_echo" then
         rv = "Forbidden x-goog-api-key: " + dummy_adv_key;
         hc = 403;
@@ -485,6 +498,11 @@ spy_mode = "429"; spy_post_calls = 0; spy_host_calls = 0;
 assert_true(spy_post_calls == 1 & spy_host_calls == 0 & m_429 == "FALLBACK_TO_OFFLINE" & ..
             strindex(s_429, "429") <> [] & strindex(s_429, dummy_adv_key) == [], ..
             "HTTP 429 triggers Mode A fallback without exposing secret");
+
+spy_mode = "404";
+[l_404, s_404, m_404] = ee_generate_ai_explanation(snap_adv, cfg_adv);
+assert_true(m_404 == "FALLBACK_TO_OFFLINE" & strindex(s_404, "Model Not Found") <> [] & strindex(s_404, cfg_adv.model) <> [], ..
+            "HTTP 404 names the unavailable model and falls back");
 
 spy_mode = "403_echo"; spy_post_calls = 0; spy_host_calls = 0;
 [l_403, s_403, m_403] = ee_generate_ai_explanation(snap_adv, cfg_adv);

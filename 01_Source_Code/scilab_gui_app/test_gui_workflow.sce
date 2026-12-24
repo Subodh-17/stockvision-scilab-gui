@@ -32,6 +32,7 @@ for k = 1:3
     on_run_analysis();
     ck(has(app_state.analysis) & app_state.analysis.metrics.rmse > 0, "model " + string(k) + ": Run Analysis -> " + app_state.analysis.name);
     ck(size(gui.ax_main.children, "*") >= 4, "model " + string(k) + ": main chart drawn inside the main figure");
+    ck((strindex(get(gui.key_main, "string"), "95% PI") == []) == (k == 3), "model " + string(k) + ": chart key says 95% PI only for true prediction intervals");
 end
 ck(size(winsid(), "*") == 1, "after 3 analyses: still exactly one window");
 ck(en(gui.btn_backtest) == "on" & en(gui.btn_export) == "on", "after analysis: Run Backtest and Export enabled");
@@ -114,7 +115,8 @@ ck(~ok & ~has(app_state.data), "bad CSV: load fails cleanly with an error, no cr
 ck(isfield(gui, "ed_symbol") & isfield(gui, "btn_fetch"), "market data GUI: symbol edit box and Fetch button exist");
 set(gui.dataset_popup, "value", 7); on_dataset_changed();
 ck(has(app_state.data) & app_state.data.n == 65, "market data GUI: AAPL mock fixture loads with 65 bars");
-ck(app_state.dq.provider == "Twelve Data" & app_state.dq.symbol == "AAPL", "market data GUI: Data Quality retains Twelve Data AAPL provenance");
+ck(app_state.dq.provider == "StockVision Mock (synthetic)" & app_state.dq.symbol == "AAPL", "market data GUI: Data Quality shows the mock as synthetic");
+ck(strindex(dataset_label(), "MOCK AAPL") == 1 & strindex(dataset_label() + strcat(app_state.info_dq, " "), "Twelve Data") == [], "market data GUI: mock data never credits Twelve Data");
 on_run_analysis();
 ck(has(app_state.analysis) & app_state.analysis.next_price > 0, "market data GUI: Run Analysis executes on AAPL market feed");
 ck(strindex(gui.ax_main.y_label.text, "USD") <> [], "market data GUI: Y-axis label displays USD currency for AAPL");
@@ -346,6 +348,11 @@ function [r_td, hc_td] = http_get(u_td, headers, timeout, follow, verbose)
         return;
     end
     hc_td = 200;
+    if g_td_http_mode == "nyse" then
+        r_td = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_aapl.json"), "");
+        r_td = strsubst(strsubst(r_td, """AAPL""", """JPM"""), """NASDAQ""", """NYSE""");
+        return;
+    end
     r_td = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
 endfunction
 on_fetch_market_data();
@@ -372,6 +379,18 @@ g_td_http_mode = "redir302";
 on_fetch_market_data();
 ck(strindex(get(gui.status, "string"), "Fetch failed:") <> [] & strindex(get(gui.status, "string"), "302") <> [], ..
    "TD GUI fetch: 302 redirect is blocked cleanly in GUI workflow");
+
+// 8c-2. US option sends no exchange, so NYSE tickers load; a non-US listing is refused
+set(gui.dataset_popup, "value", 4); on_dataset_changed();
+set(gui.ed_symbol, "string", "JPM"); g_td_http_mode = "nyse";
+on_fetch_market_data();
+ck(strindex(g_td_http_url, "symbol=JPM") <> [] & strindex(g_td_http_url, "exchange=") == [] && has(app_state.data) && ..
+   app_state.data.exchange == "NYSE" & strindex(get(gui.status, "string"), "NYSE") <> [], "TD GUI fetch: US option loads a NYSE ticker");
+set(gui.dataset_popup, "value", 4); on_dataset_changed();
+set(gui.ed_symbol, "string", "INFY"); g_td_http_mode = "ok";
+on_fetch_market_data();
+ck(~has(app_state.data) & strindex(get(gui.status, "string"), "not a US exchange") <> [], "TD GUI fetch: US option refuses a non-US listing");
+set(gui.dataset_popup, "value", 5); on_dataset_changed();
 clear mda_load_config http_get g_td_http_url g_td_http_hdrs g_td_http_tmo g_td_http_fol g_td_http_verb g_td_http_nargs g_td_http_mode;
 global APP_DIR;
 exec(APP_DIR + "market_data_adapter.sce", -1);

@@ -86,7 +86,10 @@ assert_equal_val(aapl_data.symbol, "AAPL", "AAPL metadata symbol is AAPL");
 assert_equal_val(aapl_data.exchange, "NASDAQ", "AAPL metadata exchange is NASDAQ");
 assert_equal_val(aapl_data.currency, "USD", "AAPL currency is USD");
 assert_equal_val(aapl_data.timezone, "America/New_York", "AAPL exchange timezone is America/New_York");
-assert_equal_val(aapl_data.provider, "Twelve Data", "Provider is Twelve Data");
+assert_equal_val(aapl_data.provider, "StockVision Mock (synthetic)", "Mock provider is not Twelve Data");
+assert_true(strindex(aapl_data.attribution, "not real market data") <> [] & strindex(aapl_data.attribution, "Twelve Data") == [], "Mock attribution says the prices are not real");
+aapl_live_like = mda_parse_timeseries_response(fromJSON(strcat(mgetl(mock_aapl_path), "")), "AAPL", "NASDAQ", %f, "", %f);
+assert_equal_val(aapl_live_like.provider, "Twelve Data", "Provider responses are still attributed to Twelve Data");
 
 // Chronological sorting invariant: row 1 must be older than row $
 [y1, m1, d1, ok1] = parse_iso_date(aapl_data.dates(1));
@@ -265,10 +268,10 @@ assert_true(dq.chronological, "dq.chronological is %t");
 
 rep_lines = format_data_quality(dq, "Live Market: AAPL (NASDAQ)");
 assert_true(size(rep_lines, 1) >= 12, "format_data_quality returns complete text report with provider metadata");
-assert_equal_val(dq.provider, "Twelve Data", "Data quality summary preserves Twelve Data provider");
+assert_equal_val(dq.provider, "StockVision Mock (synthetic)", "Data quality summary preserves the mock provider");
 assert_equal_val(dq.symbol, "AAPL", "Data quality summary preserves AAPL symbol");
 assert_equal_val(dq.exchange, "NASDAQ", "Data quality summary preserves NASDAQ exchange");
-assert_true(strindex(strcat(rep_lines, " "), "Twelve Data") > 0, "Report text includes Twelve Data attribution");
+assert_true(strindex(strcat(rep_lines, " "), "Twelve Data") == [], "Report text on mock data never credits Twelve Data");
 
 // Cached data quality summary provenance
 dq_cached = data_quality_summary(parsed_cached, 0.8);

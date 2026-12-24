@@ -103,7 +103,7 @@ function cfg = ee_default_config()
     cfg = struct();
     cfg.provider = "gemini";
     cfg.api_key = "";
-    cfg.model = "gemini-1.5-flash";
+    cfg.model = "gemini-3.5-flash-lite";
     cfg.timeout_seconds = 15;
     cfg.temperature = 0.2;
     cfg.max_output_tokens = 1000;
@@ -620,9 +620,16 @@ function lines = ee_generate_offline_explanation(snap)
         "  Point Forecast:   " + ee_fmt_num(snap.active_next_price, 2) + " " + snap.currency + " (" + ee_fmt_pct(snap.active_pct_change, 2) + " predicted change)"; ..
         "  Trading Signal:   " + snap.active_signal + " (Thresholds: BUY >= +" + ee_fmt_num(snap.buy_threshold, 2) + "%, SELL <= " + ee_fmt_num(snap.sell_threshold, 2) + "%)"];
 
+    // ES and Naive carry only a residual band, never a true prediction interval.
+    is_rough_band = or(snap.active_model_type == ["ES", "NAIVE"]);
+    if is_rough_band then
+        band_lbl = "  Approx. Band:     "; band_noun = "approximate band";
+    else
+        band_lbl = "  95% Forecast Band:"; band_noun = "95% interval";
+    end
     if snap.has_valid_ci then
         lines = [lines; ..
-            "  95% Forecast Band:[" + ee_fmt_num(snap.active_ci_lo, 2) + " - " + ee_fmt_num(snap.active_ci_hi, 2) + "] " + snap.currency + ..
+            band_lbl + "[" + ee_fmt_num(snap.active_ci_lo, 2) + " - " + ee_fmt_num(snap.active_ci_hi, 2) + "] " + snap.currency + ..
             " (Bandwidth: " + ee_fmt_num(snap.active_ci_width, 2) + " " + snap.currency + " / " + ee_fmt_pct(snap.active_ci_width_pct, 1) + ")"];
     else
         lines = [lines; ..
@@ -638,7 +645,7 @@ function lines = ee_generate_offline_explanation(snap)
     elseif snap.active_pct_change > 0 then
         lines = [lines; ..
             "  Interpretation:   Model identifies positive forward momentum of " + ee_fmt_pct(snap.active_pct_change, 2) + "."; ..
-            "                    Confidence is bounded by the 95% interval width."];
+            "                    Confidence is bounded by the " + band_noun + " width."];
     else
         lines = [lines; ..
             "  Interpretation:   Model projects downward price adjustment of " + ee_fmt_pct(snap.active_pct_change, 2) + "."; ..
@@ -748,16 +755,27 @@ function lines = ee_generate_offline_explanation(snap)
             lo_pct = ee_fmt_pct((snap.active_ci_lo - snap.last_close) / snap.last_close * 100.0, 2);
             hi_pct = ee_fmt_pct((snap.active_ci_hi - snap.last_close) / snap.last_close * 100.0, 2);
         end
+        if is_rough_band then
+            cov_line = "  Interval Coverage:  Not calibrated. Approximate residual band (+/-1.96 s_e).";
+            cal_lines = [
+                "  Calibration Context:This is NOT a true prediction interval. It uses residual"; ..
+                "                      standard error only and ignores parameter estimation uncertainty,"; ..
+                "                      so no 95% coverage is claimed."];
+        else
+            cov_line = "  Interval Coverage:  95% nominal confidence level.";
+            cal_lines = [
+                "  Calibration Context:The interval represents parameter estimation uncertainty combined"; ..
+                "                      with residual standard error. Under Gaussian assumptions, 95 out of"; ..
+                "                      100 tomorrow closes fall within this envelope. High interval width"; ..
+                "                      implies elevated market volatility or weak feature correlation."];
+        end
         lines = [lines; ..
-            "  Interval Coverage:  95% nominal confidence level."; ..
+            cov_line; ..
             "  Lower Bound:        " + ee_fmt_num(snap.active_ci_lo, 2) + " " + snap.currency + " (" + lo_pct + ")"; ..
             "  Upper Bound:        " + ee_fmt_num(snap.active_ci_hi, 2) + " " + snap.currency + " (" + hi_pct + ")"; ..
             "  Total Uncertainty:  " + ee_fmt_num(snap.active_ci_width, 2) + " " + snap.currency + " (" + ee_fmt_num(snap.active_ci_width_pct, 1) + "% of current price)"; ..
             ""; ..
-            "  Calibration Context:The interval represents parameter estimation uncertainty combined"; ..
-            "                      with residual standard error. Under Gaussian assumptions, 95 out of"; ..
-            "                      100 tomorrow closes fall within this envelope. High interval width"; ..
-            "                      implies elevated market volatility or weak feature correlation."];
+            cal_lines];
     else
         lines = [lines; ..
             "  Interval Status:    Valid prediction interval cannot be calibrated."; ..
@@ -838,6 +856,11 @@ endfunction
 function prompt = ee_build_grounding_prompt(snap)
     // Converts the quantitative snapshot into an evidence-grounded prompt
     // that forbids hallucination and constrains the LLM to supplied facts only.
+    if or(snap.active_model_type == ["ES", "NAIVE"]) then
+        band_prompt = "Active Model Approximate Residual Band (+/-1.96 s_e, NOT a 95% prediction interval)";
+    else
+        band_prompt = "Active Model 95% Band";
+    end
     p = [ ..
         "You are the StockVision quantitative explanation assistant. Explain the following computed statistical forecast snapshot."; ..
         "CRITICAL CONSTRAINTS & GROUNDING RULES:"; ..
@@ -861,7 +884,7 @@ function prompt = ee_build_grounding_prompt(snap)
         "Active Model: " + snap.active_model_name; ..
         "Active Model Forecast: " + ee_fmt_num(snap.active_next_price, 2) + " (" + ee_fmt_pct(snap.active_pct_change, 2) + ")"; ..
         "Active Model Signal: " + snap.active_signal; ..
-        "Active Model 95% Band: [" + ee_fmt_num(snap.active_ci_lo, 2) + " - " + ee_fmt_num(snap.active_ci_hi, 2) + "] (Valid: " + string(snap.has_valid_ci) + ")"; ..
+        band_prompt + ": [" + ee_fmt_num(snap.active_ci_lo, 2) + " - " + ee_fmt_num(snap.active_ci_hi, 2) + "] (Valid: " + string(snap.has_valid_ci) + ")"; ..
         "Active Model Test RMSE: " + ee_fmt_num(snap.test_rmse, 3); ..
         "Active Model Test MAE: " + ee_fmt_num(snap.test_mae, 3); ..
         "Active Model Theil U2 vs Naive: " + ee_fmt_num(snap.theil_u2_vs_naive, 4); ..
@@ -1221,6 +1244,8 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
                     fail_reason = "HTTP 400 Bad Request (Malformed parameters or schema)";
                 elseif http_code == "401" | http_code == "403" then
                     fail_reason = "HTTP " + http_code + " Forbidden (Invalid or unauthorized API key)";
+                elseif http_code == "404" then
+                    fail_reason = "HTTP 404 Model Not Found (AI model [" + model_u + "] is unavailable or retired; update model in config/ai_config.json)";
                 elseif http_code == "429" then
                     fail_reason = "HTTP 429 Rate Limit Exceeded (Google Gemini free tier quota reached)";
                 elseif http_code == "500" | http_code == "503" then

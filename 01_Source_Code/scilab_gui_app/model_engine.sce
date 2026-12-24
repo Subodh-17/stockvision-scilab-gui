@@ -2299,7 +2299,13 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
     else
         if naive_rmse > 1e-12 then
             skill = (1 - best_rmse / naive_rmse) * 100;
-            lines = [lines; "   RESULT: " + best_m + " outperformed the naive baseline on test RMSE by " + fmt_signed_pct(skill, 2) + "."];
+            if skill > 0 then
+                lines = [lines; "   RESULT: " + best_m + " outperformed the naive baseline on test RMSE by " + fmt_signed_pct(skill, 2) + "."];
+            else
+                // Ranked above naive on the other metrics, yet not better on RMSE.
+                lines = [lines; "   RESULT: " + best_m + " did NOT beat the naive baseline on test RMSE (" + fmt_signed_pct(skill, 2) + ")."; ..
+                         "   It ranks above naive only on the combined metrics."];
+            end
         else
             lines = [lines; "   RESULT: " + best_m + " matched zero naive baseline error on flat test prices."];
         end
@@ -2458,6 +2464,21 @@ endfunction
 // ---------------------------------------------------------------------------
 // 8. Export (file writing only, no GUI)
 // ---------------------------------------------------------------------------
+function s = csv_text(v)
+    // Text -> one CSV field (RFC 4180: quoted only when it holds a comma, quote or newline).
+    s = safe_str(v);
+    if strindex(s, [",", """", ascii(10), ascii(13)]) <> [] then
+        s = """" + strsubst(s, """", """""") + """";
+    end
+endfunction
+
+
+function s = interval_label(model_type)
+    // Chart wording: ES and Naive carry a residual band, not a true prediction interval.
+    if or(model_type == ["ES", "NAIVE"]) then s = "approx. band"; else s = "95% PI"; end
+endfunction
+
+
 function s = safe_str(v)
     // Any value -> one-line string (multi-element input is joined with "; ").
     if type(v) == 10 & size(v, "*") <= 1 then
@@ -2601,10 +2622,10 @@ function export_results_csv(path, rep)
     L = append_line(L, "Application,StockVision V3");
     L = append_line(L, "Platform," + safe_str(getversion()));
     L = append_line(L, "Timestamp," + timestamp_string());
-    L = append_line(L, "Dataset," + safe_str(rep.dataset_label));
+    L = append_line(L, "Dataset," + csv_text(rep.dataset_label));
     L = append_line(L, "Date_First," + dq.date_first);
     L = append_line(L, "Date_Last," + dq.date_last);
-    L = append_line(L, "Model," + safe_str(r.name));
+    L = append_line(L, "Model," + csv_text(r.name));
     L = append_line(L, "Rows_Used," + safe_str(dq.rows));
     L = append_line(L, "Train_Pct," + safe_str(round(cfg.split_ratio*100)));
     L = append_line(L, "Test_Pct," + safe_str(round((1-cfg.split_ratio)*100)));

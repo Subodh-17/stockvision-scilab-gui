@@ -6,7 +6,7 @@
 // capture_window.ps1 on Windows, falling back to xs2png() on other platforms.
 //
 // Writes 9 distinct screenshots into 05_GUI_Screenshots/:
-//   01_Main_Analysis_Screen.png         Mock/AAPL feed, Ridge L2 95% PI
+//   01_Main_Analysis_Screen.png         Volatile Stock (synthetic), Ridge L2 95% PI
 //   02_Five_Model_Comparison.png        5-model comparison table & grouped chart
 //   03_Data_Quality_Provenance.png      Data Quality tab (provenance & flags)
 //   04_AI_Insights_Offline_Mode.png     AI Insights tab (Mode A offline briefing)
@@ -66,27 +66,13 @@ try
 catch
 end
 
-// --- Shot 1: Main Analysis Screen (Offline Mock AAPL feed, Ridge 95% PI) ---
-mock_idx = [];
-for di = 1:size(app_state.dataset_labels, 2)
-    if strindex(convstr(app_state.dataset_labels(di), "l"), "aapl") <> [] then
-        mock_idx = di;
-        break;
-    end
-end
-if ~isempty(mock_idx) then
-    set(gui.dataset_popup, "value", mock_idx(1));
-    on_dataset_changed();
-else
-    mock_aapl = APP_DIR + "sample_data/mock_market_data/mock_twelvedata_aapl.json";
-    app_state.data = mda_load_mock(mock_aapl, "AAPL", "NASDAQ");
-    app_state.dq = data_quality_summary(app_state.data, app_state.split_ratio);
-    set_status("Loaded Offline Mock Fixture: AAPL (NASDAQ, 65 daily bars)", "ok");
-end
+// --- Shot 1: Main Analysis Screen (Volatile Stock synthetic, Ridge 95% PI) ---
+// Not the AAPL mock: its artificial cycle lets AR(10) score a meaningless R^2 of 1.
+set(gui.dataset_popup, "value", 3); on_dataset_changed();
 refresh_all();
 set(gui.model_popup, "value", 4); on_model_changed();
 on_run_analysis();
-capture("01_Main_Analysis_Screen.png", "Shot 1: Main Analysis (AAPL Mock, Ridge L2 95% PI)");
+capture("01_Main_Analysis_Screen.png", "Shot 1: Main Analysis (Volatile synthetic, Ridge L2 95% PI)");
 
 // --- Shot 2: Five-Model Comparison & Chart (with Interpretation tab so Shot 2 != Shot 3) ---
 on_compare();

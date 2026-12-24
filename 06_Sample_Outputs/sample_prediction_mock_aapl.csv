@@ -1,8 +1,8 @@
 Metric,Value
 Application,StockVision V3
 Platform,scilab-2026.1.0
-Timestamp,2026-12-24 16:33:40
-Dataset,AAPL (NASDAQ / Twelve Data)
+Timestamp,2026-12-24 17:36:25
+Dataset,MOCK AAPL (synthetic fixture)
 Date_First,2025-12-31
 Date_Last,2026-03-31
 Model,Linear Regression

@@ -1249,6 +1249,26 @@ for pm_k = [pi_models, band_models]
     end
 end
 
+// 21g. Text fields holding commas or quotes stay in one CSV column
+rp_q = build_report_struct("My ""own"" file, v2 (NASDAQ, test)", real_data, cfg, "ES", %f);
+p_csv_q = TMP + "quoting.csv"; export_results_csv(p_csv_q, rp_q); cl_q = mgetl(p_csv_q);
+check(or(cl_q == "Dataset,""My """"own"""" file, v2 (NASDAQ, test)""") & or(cl_q == "Model,""" + rp_q.analysis.name + """"), ..
+      "export_results_csv: dataset and model names with commas are quoted");
+check(csv_text("plain") == "plain", "csv_text: plain text is left unquoted");
+check(interval_label("ES") == "approx. band" & interval_label("NAIVE") == "approx. band" & interval_label("RIDGE") == "95% PI", ..
+      "interval_label: only LR/AR/Ridge are called a 95% PI");
+
+// 21h. Naive not ranked first overall, but the best model still loses to it on RMSE
+rp_h = build_report_struct("Skill", real_data, cfg, "LR", %t); cmp_h = rp_h.cmp;
+cmp_h.rank.naive_rank_pos = 2; b_h = cmp_h.rank.best_idx;
+cmp_h.M(1, 1) = 2; cmp_h.M(b_h, 1) = 2.1;
+txt_h = strcat(format_analytical_interpretation(cmp_h, rp_h.analysis, rp_h.dq, []), " ");
+check(strindex(txt_h, "outperformed the naive") == [] & strindex(txt_h, "did NOT beat the naive baseline on test RMSE") <> [], ..
+      "interpretation: higher RMSE than naive is never reported as outperforming");
+cmp_h.M(b_h, 1) = 1.9;
+txt_h = strcat(format_analytical_interpretation(cmp_h, rp_h.analysis, rp_h.dq, []), " ");
+check(strindex(txt_h, "outperformed the naive baseline on test RMSE by +5.00%") <> [], "interpretation: lower RMSE is reported as outperforming");
+
 // ---------------------------------------------------------------------------
 // Test 22: Stability & Data-Integrity Regressions (Audit Sprint)
 // ---------------------------------------------------------------------------

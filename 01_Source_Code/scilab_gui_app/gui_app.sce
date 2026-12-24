@@ -317,13 +317,13 @@ function t = key_span(col, txt)
 endfunction
 
 
-function s = main_key_html(show_ma)
+function s = main_key_html(show_ma, model_type)
     // Colour key matching the plotted lines (HTML label above the chart).
     s = "<html>&nbsp;" + key_span("#64748b", "&#9472; Training close") + "&nbsp;&nbsp; " + ..
         key_span("#0f172a", "&#9472; Actual (test)") + "&nbsp;&nbsp; " + ..
         key_span("#dc2626", "- - Predicted");
     if show_ma then s = s + "&nbsp;&nbsp; " + key_span("#2563eb", "-.- 20-day MA"); end
-    s = s + "&nbsp;&nbsp; " + key_span("#d97706", "&#9670; Next forecast (95% PI)") + "&nbsp;&nbsp; " + ..
+    s = s + "&nbsp;&nbsp; " + key_span("#d97706", "&#9670; Next forecast (" + interval_label(model_type) + ")") + "&nbsp;&nbsp; " + ..
         key_span("#475569", "&#124; Train/test split") + "</html>";
 endfunction
 
@@ -367,7 +367,7 @@ function draw_main_chart()
     if isfield(r, "interval_low") & isfield(r, "interval_high") then
         plot([n + 1, n + 1], [r.interval_low, r.interval_high]);
         style_last([217 119 6], 2.5, 1);
-        labels = [labels, "95% PI"];
+        labels = [labels, interval_label(r.model_type)];
     end
     plot(n + 1, r.next_price, "d");
     e = gce(); e.children(1).mark_background = color(245, 158, 11);
@@ -385,7 +385,7 @@ function draw_main_chart()
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
     ax.y_label.text = "Price (" + cur_unit + ")"; ax.x_label.text = "Date (yy-mm-dd)";
     ax.x_label.font_size = 2; ax.y_label.font_size = 2;
-    set(gui.key_main, "string", main_key_html(app_state.show_ma));
+    set(gui.key_main, "string", main_key_html(app_state.show_ma, r.model_type));
     set(gui.head_main, "string", "  PRICE & PREDICTION -- " + r.name);
 endfunction
 
@@ -542,8 +542,9 @@ function s = dataset_label()
     global app_state
     if app_state.custom_path <> "" then
         s = "Custom: " + app_state.custom_path;
-    elseif has(app_state.data) & isfield(app_state.data, "source_mode") & ..
-           (app_state.data.source_mode == "LIVE_MARKET" | app_state.data.source_mode == "MOCK_MARKET") then
+    elseif has(app_state.data) & isfield(app_state.data, "source_mode") & app_state.data.source_mode == "MOCK_MARKET" then
+        s = "MOCK " + app_state.data.symbol + " (" + app_state.data.exchange + ", synthetic fixture)";
+    elseif has(app_state.data) & isfield(app_state.data, "source_mode") & app_state.data.source_mode == "LIVE_MARKET" then
         s = app_state.data.symbol + " (" + app_state.data.exchange + ", " + app_state.data.provider + ")";
     elseif app_state.dataset_idx <= size(app_state.dataset_labels, 2) then
         s = app_state.dataset_labels(app_state.dataset_idx);
@@ -807,9 +808,7 @@ function on_fetch_market_data()
         exch = "NSE";
     elseif idx == 6 then
         exch = "BSE";
-    elseif idx == 4 then
-        exch = "NASDAQ";
-    end
+    end   // US option stays AUTO: the ticker may be listed on NASDAQ, NYSE, ...
 
     // Handle symbols with exchange suffix like INFY.NS or RELIANCE.BO
     if length(sym) > 3 & part(sym, length(sym)-2:length(sym)) == ".NS" then
@@ -895,6 +894,17 @@ function on_fetch_market_data()
         set_status("Fetch failed: " + err_msg, "error");
         show_dialog("Market Data Fetch Error", err_msg, "error");
         return;
+    end
+
+    if exch == "AUTO" then
+        // No exchange was requested, so confirm the provider resolved a US listing.
+        if d.timezone <> "America/New_York" then
+            err_msg = "[" + sym + "] resolved to " + d.exchange + ", not a US exchange. Select the matching market and fetch again.";
+            set_status("Fetch failed: " + err_msg, "error");
+            show_dialog("Market Data Fetch Error", err_msg, "error");
+            return;
+        end
+        exch = d.exchange;
     end
 
     app_state.custom_path = "";

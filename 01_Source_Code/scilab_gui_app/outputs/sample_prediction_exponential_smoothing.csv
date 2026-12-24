@@ -1,11 +1,11 @@
 Metric,Value
 Application,StockVision V3
 Platform,scilab-2026.1.0
-Timestamp,2026-12-24 16:33:39
+Timestamp,2026-12-24 17:36:22
 Dataset,Tech Growth Stock (synthetic)
 Date_First,2024-01-01
 Date_Last,2025-02-21
-Model,Exp. Smoothing (a=0.3, b=0.1)
+Model,"Exp. Smoothing (a=0.3, b=0.1)"
 Rows_Used,300
 Train_Pct,80
 Test_Pct,20
