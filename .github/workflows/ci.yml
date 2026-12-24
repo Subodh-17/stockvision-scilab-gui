@@ -40,6 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SCILAB_VERSION: "2026.1.0"
+      SUCCESS_LINE: "^(ALL .*(PASSED|RELEASE READY)|REGRESSION TEST PASSED|GUI VERIFICATION: 0 failure)"
       SCILAB_URL: "https://www.scilab.org/download/2026.1.0/scilab-2026.1.0.bin.x86_64-linux-gnu.tar.xz"
     steps:
       - uses: actions/checkout@v4
@@ -83,6 +84,8 @@ jobs:
             logname="$(basename "$suite" .sce).log"
             echo "=== Running $suite ==="
             scilab-cli -nb -quit -f "$suite" 2>&1 | tee "../../ci_logs/$logname"
+            # A crashed suite can exit 0, so also require its final success line.
+            grep -qE "$SUCCESS_LINE" "../../ci_logs/$logname" || { echo "::error::$suite did not report success"; exit 1; }
           done
 
       - name: Run GUI-integrated Scilab suites under Xvfb (scilab-adv-cli)
@@ -96,6 +99,8 @@ jobs:
             logname="$(basename "$suite" .sce).log"
             echo "=== Running $suite under Xvfb ==="
             xvfb-run -a scilab-adv-cli -nb -quit -f "$suite" 2>&1 | tee "../../ci_logs/$logname"
+            # A crashed suite can exit 0, so also require its final success line.
+            grep -qE "$SUCCESS_LINE" "../../ci_logs/$logname" || { echo "::error::$suite did not report success"; exit 1; }
           done
 
       - name: Verify tracked outputs remain clean after CI execution

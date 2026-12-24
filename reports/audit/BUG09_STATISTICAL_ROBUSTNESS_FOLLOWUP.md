@@ -1,10 +1,10 @@
 # StockVision — BUG-09 Statistical Robustness Follow-Up Report
 
-**Repository:** `E:\Projects\StockVision`  
-**Branch / Base Commit:** `main` @ `42b12b6`  
-**Runtime:** Windows 11 64-bit, Scilab `2026.1.0` (`WScilex-cli.exe`)  
-**Follow-Up Date:** 2026-12-03  
-**Prerequisite Audit:** [`reports/audit/CLAUDE_INDEPENDENT_REVIEW_BUG09.md`](file:///E:/Projects/StockVision/reports/audit/CLAUDE_INDEPENDENT_REVIEW_BUG09.md)  
+**Repository:** `E:\Projects\StockVision`
+**Branch / Base Commit:** `main` @ `42b12b6`
+**Runtime:** Windows 11 64-bit, Scilab `2026.1.0` (`WScilex-cli.exe`)
+**Follow-Up Date:** 2026-12-03
+**Prerequisite Audit:** [`reports/audit/CLAUDE_INDEPENDENT_REVIEW_BUG09.md`](CLAUDE_INDEPENDENT_REVIEW_BUG09.md)
 
 ---
 
@@ -51,7 +51,7 @@ We compared five residual-df constraints inside `walk_forward_all`:
 
 ## 3. Phase 2 — Two-Tier Statistical Adequacy Policy
 
-Inside [`ar_training_requirements`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L726-L756):
+Inside [`ar_training_requirements`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L726-L756):
 - **Tier 1 (Mathematical Feasibility — `fit_ar_at` & exploratory `run_model`):**
   $$\text{df} \ge 1 \iff \text{ar\_train} \ge p + 2 \iff \text{split\_cal} \ge 2p + 2.$$
   Preserves standalone feasibility boundaries (`n=30, p=10 -> df=3/5`) and adds `r.is_statistically_reliable` + `LOW df` warning metadata whenever $1 \le \text{df} < \text{min\_df\_reliable}$.
@@ -85,18 +85,18 @@ Inside [`ar_training_requirements`](file:///E:/Projects/StockVision/01_Source_Co
 
 ## 5. Exact Secondary Fixes & Changed Files
 
-- **[`model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce):**
+- **[`model_engine.sce`](../../01_Source_Code/scilab_gui_app/model_engine.sce):**
   - `ar_training_requirements` (lines 726–756): Two-tier policy, explicit complex guard (**N-6d**), full-precision float print on fractional `p` (**N-6c**).
   - `fit_ar_at` (lines 816–825): Rank detection `rank(X_train_aug)` + `is_rank_deficient`, `is_degenerate_pi`, `is_statistically_reliable` (**N-2**).
   - `run_model` (lines 1242–1320): Notes `>95% slider cap` when `min_pct > 95` (**N-6b**); attaches rank/adequacy flags.
   - `compare_models` (lines 1380–1424) & `walk_forward_all` (lines 1427–1470): Enforces Tier 2 (`min_df_reliable`), fixes `n < 50` 40-row floor hint (**N-6a**).
   - `walk_forward_validate` (lines 1559–1596): Explicit `min_req_samples = 20` on LR eliminating caller-scope leak (**N-3**), validates `n_folds` integer $\ge 1$ (**N-8**), enforces Tier 2 `min_ar_reliable` for AR.
   - `format_model_results` (lines 2058–2074): Surfaces explicit `DEGENERATE -- rank-deficient design` (**N-2**) and `LOW df` adequacy notes.
-- **[`gui_app.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/gui_app.sce):**
+- **[`gui_app.sce`](../../01_Source_Code/scilab_gui_app/gui_app.sce):**
   - `on_run_analysis` & `ensure_comparison` (lines 954–1012): Invalidates `cmp` on uncommitted `ed_folds` edits (**N-4**).
   - `adopt_selected_model_from_comparison`, `on_compare`, `on_walk_forward` (lines 1015–1077): Decouples `Compare` / `Walk Forward` from unused strategy boxes via display fallback `{buy: 0.5, sell: -0.5}` (**F-10**).
 - **All 6 Core Test Suites (Non-Hanging Exit Fix & N-7 Strengthening):**
-  - Replaced `error(...)` before/without `exit(1)` with `mprintf` + `exit(1)` in [`test_model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_model_engine.sce), [`test_gui_workflow.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_gui_workflow.sce), [`test_market_data_adapter.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_market_data_adapter.sce), [`test_forecasting_phase2.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_forecasting_phase2.sce), [`test_explanation_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_explanation_engine.sce), [`test_statistical_integrity_phase5.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_statistical_integrity_phase5.sce).
+  - Replaced `error(...)` before/without `exit(1)` with `mprintf` + `exit(1)` in [`test_model_engine.sce`](../../01_Source_Code/scilab_gui_app/test_model_engine.sce), [`test_gui_workflow.sce`](../../01_Source_Code/scilab_gui_app/test_gui_workflow.sce), [`test_market_data_adapter.sce`](../../01_Source_Code/scilab_gui_app/test_market_data_adapter.sce), [`test_forecasting_phase2.sce`](../../01_Source_Code/scilab_gui_app/test_forecasting_phase2.sce), [`test_explanation_engine.sce`](../../01_Source_Code/scilab_gui_app/test_explanation_engine.sce), [`test_statistical_integrity_phase5.sce`](../../01_Source_Code/scilab_gui_app/test_statistical_integrity_phase5.sce).
   - Verified forced assertion failure inside `test_model_engine.sce` exits directly with exit code `1` (`390 passed, 1 failed`) without hanging at the `WScilex-cli` prompt.
   - Replaced `Test 23` low-order sinusoid generator (which our new `N-2` check flagged as rank-deficient for $p \ge 6$!) with deterministic full-rank LCG random walks, unbundled assertions (`23a–23i`, **73 checks**), added fold-level df/test/PI + independent OLS RMSE checks (`< 1e-8`), N-2/N-3/N-6/N-8 assertions, and regression-safe `if has(...)` GUI guards (**N-4**, **F-10**, +2 checks $\to$ **70 checks** in `test_gui_workflow.sce`).
 
@@ -138,7 +138,7 @@ Inside [`ar_training_requirements`](file:///E:/Projects/StockVision/01_Source_Co
 ## 7. Unresolved Risks & Git Status
 
 - **Unresolved Risks (Intentional Scope Boundaries):**
-  1. **F-2 (P2):** Gemini API key in `curl.exe` command line & URL query string inside [`explanation_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/explanation_engine.sce) (deferred to Milestone #1: native `http_post` migration).
+  1. **F-2 (P2):** Gemini API key in `curl.exe` command line & URL query string inside [`explanation_engine.sce`](../../01_Source_Code/scilab_gui_app/explanation_engine.sce) (deferred to Milestone #1: native `http_post` migration).
   2. **F-6 (P3):** Raw Scilab errors in `market_data_adapter.sce` when JSON `values`/`status`/`message` arrive with non-object/non-string scalar types.
   3. **N-5 (P3):** `compare_models` remains all-or-nothing across all models so shared-window rankings cannot compare mixed sample populations.
   4. **F-3/F-4 / F-14 / N-9:** Non-hermetic repo benchmark output paths and near-zero variance Ridge z-score blow-up remain tracked separately.

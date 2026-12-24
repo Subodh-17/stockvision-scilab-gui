@@ -10,12 +10,12 @@
 
 ## 1. Root Cause
 
-The prior BUG-09 fix added `ar_train >= ar_lookback + 2` inside [`run_model`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L1163) to block underdetermined OLS fits in `AR(p)`. However:
+The prior BUG-09 fix added `ar_train >= ar_lookback + 2` inside [`run_model`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L1163) to block underdetermined OLS fits in `AR(p)`. However:
 
-1. **Walk-forward mismatch:** [`walk_forward_all`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L1406) computed its initial training cutoff using `min_train = max([round(0.4 * n), 40, ar_lookback + 30])`. Because `ar_lookback + 30 < 2 * ar_lookback + 2` for every lookback $p \ge 29$, Fold 1 passed `train_end(1) = min_train` to `run_model`, yielding `ar_train = min_train - p < p + 2`. Every `walk_forward_all` and `compare_models` call hard-failed at `p >= 29` on 120-bar datasets and at `p = 60` (`min_train = 120 < 122`) on 300-bar datasets.
-2. **Legacy & direct callers bypassed:** [`fit_ar_at`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L747) and legacy [`walk_forward_validate`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L1498) did not enforce `ar_train >= p + 2` or validate invalid/NaN lookbacks or non-finite prices.
+1. **Walk-forward mismatch:** [`walk_forward_all`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L1406) computed its initial training cutoff using `min_train = max([round(0.4 * n), 40, ar_lookback + 30])`. Because `ar_lookback + 30 < 2 * ar_lookback + 2` for every lookback $p \ge 29$, Fold 1 passed `train_end(1) = min_train` to `run_model`, yielding `ar_train = min_train - p < p + 2`. Every `walk_forward_all` and `compare_models` call hard-failed at `p >= 29` on 120-bar datasets and at `p = 60` (`min_train = 120 < 122`) on 300-bar datasets.
+2. **Legacy & direct callers bypassed:** [`fit_ar_at`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L747) and legacy [`walk_forward_validate`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L1498) did not enforce `ar_train >= p + 2` or validate invalid/NaN lookbacks or non-finite prices.
 3. **Misleading error remedy:** On short series where $2p + 2 + \text{MIN\_TEST} > n$ (e.g., $n = 120, p = 60$) or inside train-share-independent `walk_forward_all`, the rejection message told users `"Raise the train share"`, which could never resolve the failure.
-4. **GUI stale-validation hazard:** Inside [`gui_app.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/gui_app.sce#L954-L1093), editing AR lookback without pressing Enter and running `Compare` / `Walk Forward` / `Run Analysis` could catch a failure while leaving a stale earlier `app_state.cmp` (`VALIDATED` label) intact, and clicking `Compare` with malformed strategy fields computed `app_state.cmp` before `adopt_selected_model_from_comparison()` raised (audit F-10).
+4. **GUI stale-validation hazard:** Inside [`gui_app.sce`](../../01_Source_Code/scilab_gui_app/gui_app.sce#L954-L1093), editing AR lookback without pressing Enter and running `Compare` / `Walk Forward` / `Run Analysis` could catch a failure while leaving a stale earlier `app_state.cmp` (`VALIDATED` label) intact, and clicking `Compare` with malformed strategy fields computed `app_state.cmp` before `adopt_selected_model_from_comparison()` raised (audit F-10).
 
 ---
 
@@ -54,15 +54,15 @@ Let a chronological close series have length $n$ rows and autoregressive order $
 
 | File | Function / Section | Exact Change |
 | :--- | :--- | :--- |
-| [`model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L726-L742) | `ar_training_requirements(p)` | New single-source helper validating whole-number finite $p \ge 2$ and returning $k = p+1$, $\text{min\_ar\_samples} = p+2$, $\text{min\_split\_cal} = 2p+2$. |
-| [`model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L745-L772) | `fit_ar_at` | Enforces `ar_training_requirements(p)`, non-NaN/Inf price validation, and `split_idx >= p + 2` for direct callers. |
-| [`model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L1163-L1232) | `run_model` | Validates impossible dataset length (`n < max(2p+7, p+20)`) with max feasible lookback & **zero** `"Raise the train share"` text; computes exact min train share (`ceil(100*(2p+2)/n)%`) when higher split is feasible. |
-| [`model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L1372-L1379) | `compare_models` | Validates `ar_training_requirements(ar_lookback)` consistently upfront before model runs. |
-| [`model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L1406-L1439) | `walk_forward_all` | Aligns `min_train = max([round(0.4 * n), 40, ar_lookback + 30, ar_req.min_split_cal])` and reports exact minimum rows + max WF lookback on `max_folds < 1` without advising train-share changes. |
-| [`model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce#L1498-L1526) | `walk_forward_validate` | Legacy `AR` path enforces `ar_training_requirements(p)`, finite prices, and `min_train = max([20, round(n * 0.3), p + 2])`. |
-| [`gui_app.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/gui_app.sce#L954-L1093) | `on_run_analysis`, `ensure_comparison`, `on_compare`, `on_walk_forward` | Syncs un-committed `ed_lookback` edits before running, checks `read_params()` before `compare_models` when adopting analysis (resolving F-10), and clears stale `app_state.cmp`/`analysis` in `catch` so failed runs never leave stale `VALIDATED` status. |
-| [`test_model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_model_engine.sce#L1275-L1414) | `Test 23 (23a–23h)` | Added 47 independent deterministic assertions covering the full `(n, lb)` matrix, boundaries, independent brute-force OLS RMSE check, impossible-setup errors, extremes, constant/near-constant, and invalid lookback / NaN / Inf inputs. |
-| [`test_gui_workflow.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_gui_workflow.sce#L183-L231) | `Checks 4–6` | Added 7 GUI regression checks covering `n=300 AR(60)` Walk Forward, `n=120 AR(60)` rejection without stale `VALIDATED` or LR contamination, and F-10 upfront parameter check. |
+| [`model_engine.sce`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L726-L742) | `ar_training_requirements(p)` | New single-source helper validating whole-number finite $p \ge 2$ and returning $k = p+1$, $\text{min\_ar\_samples} = p+2$, $\text{min\_split\_cal} = 2p+2$. |
+| [`model_engine.sce`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L745-L772) | `fit_ar_at` | Enforces `ar_training_requirements(p)`, non-NaN/Inf price validation, and `split_idx >= p + 2` for direct callers. |
+| [`model_engine.sce`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L1163-L1232) | `run_model` | Validates impossible dataset length (`n < max(2p+7, p+20)`) with max feasible lookback & **zero** `"Raise the train share"` text; computes exact min train share (`ceil(100*(2p+2)/n)%`) when higher split is feasible. |
+| [`model_engine.sce`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L1372-L1379) | `compare_models` | Validates `ar_training_requirements(ar_lookback)` consistently upfront before model runs. |
+| [`model_engine.sce`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L1406-L1439) | `walk_forward_all` | Aligns `min_train = max([round(0.4 * n), 40, ar_lookback + 30, ar_req.min_split_cal])` and reports exact minimum rows + max WF lookback on `max_folds < 1` without advising train-share changes. |
+| [`model_engine.sce`](../../01_Source_Code/scilab_gui_app/model_engine.sce#L1498-L1526) | `walk_forward_validate` | Legacy `AR` path enforces `ar_training_requirements(p)`, finite prices, and `min_train = max([20, round(n * 0.3), p + 2])`. |
+| [`gui_app.sce`](../../01_Source_Code/scilab_gui_app/gui_app.sce#L954-L1093) | `on_run_analysis`, `ensure_comparison`, `on_compare`, `on_walk_forward` | Syncs un-committed `ed_lookback` edits before running, checks `read_params()` before `compare_models` when adopting analysis (resolving F-10), and clears stale `app_state.cmp`/`analysis` in `catch` so failed runs never leave stale `VALIDATED` status. |
+| [`test_model_engine.sce`](../../01_Source_Code/scilab_gui_app/test_model_engine.sce#L1275-L1414) | `Test 23 (23a–23h)` | Added 47 independent deterministic assertions covering the full `(n, lb)` matrix, boundaries, independent brute-force OLS RMSE check, impossible-setup errors, extremes, constant/near-constant, and invalid lookback / NaN / Inf inputs. |
+| [`test_gui_workflow.sce`](../../01_Source_Code/scilab_gui_app/test_gui_workflow.sce#L183-L231) | `Checks 4–6` | Added 7 GUI regression checks covering `n=300 AR(60)` Walk Forward, `n=120 AR(60)` rejection without stale `VALIDATED` or LR contamination, and F-10 upfront parameter check. |
 
 ---
 
@@ -79,7 +79,7 @@ Let a chronological close series have length $n$ rows and autoregressive order $
 
 ## 5. Regression Matrix Results (Deterministic Synthetic Series)
 
-Executed in an isolated copy (`Scilab 2026.1.0`, zero network calls, zero repo pollution) inside [`Test 23`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_model_engine.sce#L1294-L1339):
+Executed in an isolated copy (`Scilab 2026.1.0`, zero network calls, zero repo pollution) inside [`Test 23`](../../01_Source_Code/scilab_gui_app/test_model_engine.sce#L1294-L1339):
 
 | Dataset $n$ | AR $p$ | Split | Standalone `run_model` | `walk_forward_all` | `compare_models` | 95% PI (`ci_lo < np < ci_hi`) |
 |---:|---:|---:|---|---|---|---|

@@ -86,7 +86,10 @@ assert_equal_val(aapl_data.symbol, "AAPL", "AAPL metadata symbol is AAPL");
 assert_equal_val(aapl_data.exchange, "NASDAQ", "AAPL metadata exchange is NASDAQ");
 assert_equal_val(aapl_data.currency, "USD", "AAPL currency is USD");
 assert_equal_val(aapl_data.timezone, "America/New_York", "AAPL exchange timezone is America/New_York");
-assert_equal_val(aapl_data.provider, "Twelve Data", "Provider is Twelve Data");
+assert_equal_val(aapl_data.provider, "StockVision Mock (synthetic)", "Mock provider is not Twelve Data");
+assert_true(strindex(aapl_data.attribution, "not real market data") <> [] & strindex(aapl_data.attribution, "Twelve Data") == [], "Mock attribution says the prices are not real");
+aapl_live_like = mda_parse_timeseries_response(fromJSON(strcat(mgetl(mock_aapl_path), "")), "AAPL", "NASDAQ", %f, "", %f);
+assert_equal_val(aapl_live_like.provider, "Twelve Data", "Provider responses are still attributed to Twelve Data");
 
 // Chronological sorting invariant: row 1 must be older than row $
 [y1, m1, d1, ok1] = parse_iso_date(aapl_data.dates(1));
@@ -220,6 +223,7 @@ mprintf("\n--- Group 5: Local Caching, Expiration & Provenance ---\n");
 test_cache_sym = "MOCK_TEST_SYM";
 test_cache_exch = "NASDAQ";
 mock_payload = fromJSON(strcat(mgetl(mock_aapl_path), ""));
+mock_payload.meta.symbol = test_cache_sym;
 
 // Write cache
 w_ok = mda_write_cache(test_cache_sym, test_cache_exch, 65, mock_payload);
@@ -264,10 +268,10 @@ assert_true(dq.chronological, "dq.chronological is %t");
 
 rep_lines = format_data_quality(dq, "Live Market: AAPL (NASDAQ)");
 assert_true(size(rep_lines, 1) >= 12, "format_data_quality returns complete text report with provider metadata");
-assert_equal_val(dq.provider, "Twelve Data", "Data quality summary preserves Twelve Data provider");
+assert_equal_val(dq.provider, "StockVision Mock (synthetic)", "Data quality summary preserves the mock provider");
 assert_equal_val(dq.symbol, "AAPL", "Data quality summary preserves AAPL symbol");
 assert_equal_val(dq.exchange, "NASDAQ", "Data quality summary preserves NASDAQ exchange");
-assert_true(strindex(strcat(rep_lines, " "), "Twelve Data") > 0, "Report text includes Twelve Data attribution");
+assert_true(strindex(strcat(rep_lines, " "), "Twelve Data") == [], "Report text on mock data never credits Twelve Data");
 
 // Cached data quality summary provenance
 dq_cached = data_quality_summary(parsed_cached, 0.8);
@@ -587,7 +591,7 @@ for bi = 1:size(bad_bases, "*")
     try
         mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_badb);
     catch
-        b_blocked = (strindex(lasterror(), "base URL") <> []);
+        b_msg = convstr(strcat(lasterror(), " "), "l"); b_blocked = (strindex(b_msg, "base_url") <> [] | strindex(b_msg, "base url") <> []);
     end
     assert_true(b_blocked, "Blocks untrusted base_url before transport: " + bad_bases(bi));
 end
@@ -751,37 +755,559 @@ for ri = 1:size(reg_cases, 1)
                 strindex(msg_r, "TD_UNIT_HDR_KEY_99") == [] & ~isfile(reg_cache_p), desc_r);
 end
 
-// Verify clean HTTP 200 (both string JSON and pre-decoded struct) succeeds and writes valid cache
-reg_ok_cache_p = mda_cache_path("REG_CACHE_OK", "NSE", 120);
+// Verify clean HTTP 200 (both string JSON and pre-decoded struct) succeeds for matching symbol/exchange and writes valid cache
+reg_ok_cache_p = mda_cache_path("INFY", "NSE", 120);
 if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
 hg_mode = "ok";
-d_reg_ok = mda_fetch_market_data("REG_CACHE_OK", "NSE", 120, %t, cfg_reg);
+d_reg_ok = mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_reg);
 assert_true(d_reg_ok.n == 65 & d_reg_ok.source_mode == "LIVE_MARKET" & isfile(reg_ok_cache_p), ..
             "HTTP 200 valid JSON string fetch succeeds after error checks and writes cache");
 if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
 
 hg_mode = "http_200_struct_ok";
-d_reg_st = mda_fetch_market_data("REG_CACHE_OK", "NSE", 120, %t, cfg_reg);
+d_reg_st = mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_reg);
 assert_true(d_reg_st.n == 65 & d_reg_st.source_mode == "LIVE_MARKET" & isfile(reg_ok_cache_p), ..
             "HTTP 200 pre-decoded struct fetch succeeds cleanly without type errors");
 if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
 
 hg_mode = "http_200_struct_no_status";
-d_reg_nost = mda_fetch_market_data("REG_CACHE_OK", "NSE", 120, %t, cfg_reg);
+d_reg_nost = mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_reg);
 assert_true(d_reg_nost.n == 65 & d_reg_nost.source_mode == "LIVE_MARKET" & isfile(reg_ok_cache_p), ..
             "HTTP 200 valid struct without status field parses and caches cleanly");
 if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
 
 hg_mode = "http_200_wrong_status_and_meta";
-d_reg_badmeta = mda_fetch_market_data("REG_CACHE_OK", "NSE", 120, %t, cfg_reg);
-assert_true(d_reg_badmeta.n == 65 & d_reg_badmeta.symbol == "REG_CACHE_OK", ..
-            "HTTP 200 valid struct with non-string status and non-struct meta falls back safely");
-if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
+badmeta_caught = %f;
+try
+    mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_reg);
+catch
+    badmeta_caught = %t;
+end
+assert_true(badmeta_caught & ~isfile(reg_ok_cache_p), ..
+            "HTTP 200 valid struct with non-struct meta is rejected fail-closed without caching");
 
 clear http_get;
 exec(adapter_path, -1);
 
 if orig_env_12 <> "" then setenv("TWELVE_DATA_API_KEY", orig_env_12); end
+
+
+// ---------------------------------------------------------------------------
+// Group 9: P0.1 Header-Auth Transport, Redaction & Failure Handling Tests
+// ---------------------------------------------------------------------------
+mprintf("\n--- Group 9: P0.1 Header-Auth Transport & Redaction Tests ---\n");
+
+global spy_td_calls spy_td_url spy_td_hdrs spy_td_tmo spy_td_fol spy_td_verb spy_td_nargs spy_td_mode spy_td_forced_hc;
+spy_td_calls = 0; spy_td_url = ""; spy_td_hdrs = []; spy_td_tmo = -1;
+spy_td_fol = %t; spy_td_verb = %t; spy_td_nargs = 0; spy_td_mode = "ok"; spy_td_forced_hc = 200;
+
+funcprot(0);
+function [rv_td, hc_td] = http_get(url_td, headers, timeout, follow, verbose)
+    global spy_td_calls spy_td_url spy_td_hdrs spy_td_tmo spy_td_fol spy_td_verb spy_td_nargs spy_td_mode spy_td_forced_hc this_dir;
+    spy_td_calls = spy_td_calls + 1;
+    spy_td_nargs = argn(2);
+    spy_td_url = url_td;
+    spy_td_hdrs = headers;
+    spy_td_tmo = timeout;
+    spy_td_fol = follow;
+    spy_td_verb = verbose;
+
+    if spy_td_mode == "net_err" then
+        error("CURL failure calling " + url_td + " with Authorization: apikey TD_UNIT_SECRET_888");
+    elseif spy_td_mode == "sig_mismatch" then
+        error("Wrong number of output arguments.");
+    elseif spy_td_mode == "auth401" then
+        hc_td = 401;
+        rv_td = "{""status"":""error"",""code"":401,""message"":""Invalid Authorization: apikey TD_UNIT_SECRET_888 and apikey=TD_UNIT_SECRET_888""}";
+        return;
+    elseif spy_td_mode == "bad_json" then
+        hc_td = 502;
+        rv_td = "<html>502 Bad Gateway token TD_UNIT_SECRET_888</html>";
+        return;
+    elseif spy_td_mode == "empty_200" then
+        hc_td = 200;
+        rv_td = "   ";
+        return;
+    elseif spy_td_mode == "nonjson_key" then
+        hc_td = 200;
+        rv_td = "TDKEY12345_NOT_JSON_BODY";
+        return;
+    end
+
+    hc_td = spy_td_forced_hc;
+    rv_td = strcat(mgetl(this_dir + "sample_data" + filesep() + "mock_market_data" + filesep() + "mock_twelvedata_aapl.json"), "");
+    if spy_td_mode == "mismatch_msft" then
+        rv_td = strsubst(rv_td, """AAPL""", """MSFT""");
+        return;
+    elseif spy_td_mode == "mismatch_secret" then
+        rv_td = strsubst(rv_td, """AAPL""", """TD_UNIT_SECRET_888""");
+        return;
+    end
+    for ts_tok = ["TESTCACHE_SEC_13G", "TESTCACHE_SEC_13K", "TESTCACHE_REDIR_SYM", "TESTCACHE_MISMATCH_SYM"]
+        if strindex(url_td, "symbol=" + ts_tok) <> [] then
+            rv_td = strsubst(rv_td, """AAPL""", """" + ts_tok + """");
+        end
+    end
+endfunction
+
+// 13a. API key absent -> fails cleanly with 0 HTTP transport calls
+cfg_13a = mda_default_config();
+cfg_13a.api_key = "";
+cfg_13a.cache_enabled = %f;
+c0_13 = spy_td_calls;
+err_13a = "";
+try
+    mda_fetch_market_data("AAPL", "NASDAQ", 120, %t, cfg_13a);
+catch
+    err_13a = strcat(lasterror(), " ");
+end
+assert_true(spy_td_calls == c0_13 & strindex(err_13a, "No Twelve Data API key configured") <> [], ..
+            "13a. Missing API key blocks transport cleanly without HTTP call");
+
+// 13b. API key present -> native http_get receives URL WITHOUT apikey, Authorization header, follow=%f, verbose=%f
+cfg_13b = mda_default_config();
+cfg_13b.api_key = "TD_UNIT_SECRET_888";
+cfg_13b.cache_enabled = %f;
+spy_td_mode = "ok"; spy_td_forced_hc = 200;
+c0_13 = spy_td_calls;
+d_13b = mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_13b);
+assert_true(spy_td_calls == c0_13 + 1 & spy_td_nargs == 5, "13b. Single native http_get call made with explicit security args");
+assert_true(spy_td_fol == %f & spy_td_verb == %f & spy_td_tmo == 15, ..
+            "13b. http_get enforces follow=%f (blocks redirect header leaks), verbose=%f, timeout=15");
+assert_true(strindex(spy_td_url, "/time_series?symbol=AAPL") <> [] & strindex(spy_td_url, "apikey=") == [] & ..
+            strindex(spy_td_url, "TD_UNIT_SECRET_888") == [] & or(spy_td_hdrs == "Authorization: apikey TD_UNIT_SECRET_888"), ..
+            "13b. Request uses Authorization: apikey header and keeps URL completely free of secret");
+assert_true(d_13b.n > 30 & d_13b.source_mode == "LIVE_MARKET", "13b. Header-authenticated fetch parses live market data");
+
+// 13c. Provider auth failure (401) -> exception redacts echoed header, query param, and raw secret
+spy_td_mode = "auth401";
+err_13c = "";
+try
+    mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_13b);
+catch
+    err_13c = strcat(lasterror(), " ");
+end
+assert_true(strindex(err_13c, "401") <> [] & strindex(err_13c, "TD_UNIT_SECRET_888") == [] & ..
+            strindex(err_13c, "Authorization: ***MASKED***") <> [], ..
+            "13c. Provider 401 failure redacts echoed credentials from raised exception");
+
+// Direct mda_parse_timeseries_response call also redacts passed secret and header patterns
+st_leak_401 = struct("status", "error", "code", 401, "message", "Denied Authorization: apikey TD_DIRECT_999 &apikey=TD_DIRECT_999");
+err_13c_dir = "";
+try
+    mda_parse_timeseries_response(st_leak_401, "AAPL", "NASDAQ", %f, "TD_DIRECT_999");
+catch
+    err_13c_dir = strcat(lasterror(), " ");
+end
+assert_true(strindex(err_13c_dir, "TD_DIRECT_999") == [] & strindex(err_13c_dir, "Authorization: ***MASKED***") <> [], ..
+            "13c. Direct mda_parse_timeseries_response redacts echoed key & auth header");
+
+// 13d. Malformed non-JSON HTTP 502 response -> fails safely with HTTP code and zero secret leakage
+spy_td_mode = "bad_json";
+err_13d = "";
+try
+    mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_13b);
+catch
+    err_13d = strcat(lasterror(), " ");
+end
+assert_true(strindex(err_13d, "HTTP 502") <> [] & strindex(err_13d, "TD_UNIT_SECRET_888") == [], ..
+            "13d. Malformed non-JSON error payload reports HTTP status without leaking key");
+
+// 13e. Network/request exception -> masks URL/header/raw key in rethrown error
+spy_td_mode = "net_err";
+err_13e = "";
+try
+    mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_13b);
+catch
+    err_13e = strcat(lasterror(), " ");
+end
+assert_true(strindex(err_13e, "Unable to reach Twelve Data API") <> [] & strindex(err_13e, "TD_UNIT_SECRET_888") == [] & ..
+            strindex(err_13e, "Authorization: ***MASKED***") <> [], ..
+            "13e. Network exception masks Authorization header and raw key");
+
+// 13f. Unsafe base_url hosts rejected BEFORE making any HTTP call
+c0_13f = spy_td_calls;
+bad_urls_13f = [
+    "http://plain.invalid";
+    "https://api.twelvedata.com@evil.invalid";
+    "https://evil.invalid";
+    "file:///etc/passwd";
+    "https://api.twelvedata.com?foo=bar"
+];
+all_blocked_13f = %t;
+for ui = 1:size(bad_urls_13f, 1)
+    cfg_badu = cfg_13b;
+    cfg_badu.base_url = bad_urls_13f(ui);
+    caught_badu = %f;
+    try
+        mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_badu);
+    catch
+        caught_badu = %t;
+    end
+    if ~caught_badu then all_blocked_13f = %f; end
+end
+assert_true(all_blocked_13f & spy_td_calls == c0_13f, ..
+            "13f. Unsafe/non-allowlisted base_url variants blocked pre-transport with 0 http_get calls");
+
+// 13g. Percent-encoded apikey%3D masking and cached JSON hygiene
+clean_pct = mda_sanitize_error("GET fail url?apikey%3DTD_PCT_SECRET_77&s=INFY", "TD_PCT_SECRET_77");
+assert_true(strindex(clean_pct, "TD_PCT_SECRET_77") == [] & strindex(clean_pct, "apikey=***MASKED***") <> [], ..
+            "13g. mda_sanitize_error redacts percent-encoded apikey%3D parameters");
+
+spy_td_mode = "ok"; spy_td_forced_hc = 200;
+cfg_13g = cfg_13b;
+cfg_13g.cache_enabled = %t;
+d_13g = mda_fetch_market_data("TESTCACHE_SEC_13G", "NASDAQ", 50, %t, cfg_13g);
+cp_13g = mda_cache_path("TESTCACHE_SEC_13G", "NASDAQ", 50);
+cache_txt_13g = strcat(mgetl(cp_13g), " ");
+assert_true(d_13g.n > 30 & strindex(cache_txt_13g, "TD_UNIT_SECRET_888") == [] & ..
+            strindex(convstr(cache_txt_13g, "l"), "authorization") == [] & ..
+            strindex(convstr(cache_txt_13g, "l"), "apikey") == [], ..
+            "13g. Written local cache JSON contains zero credentials, auth headers, or apikey tokens");
+
+// Verify warm cache cannot bypass invalid base_url (pre-cache origin validation)
+c0_cache_guard = spy_td_calls;
+cfg_warm_bad = cfg_13g;
+cfg_warm_bad.base_url = "https://evil-api.twelvedata.com";
+caught_warm_bad = %f;
+try
+    mda_fetch_market_data("TESTCACHE_SEC_13G", "NASDAQ", 50, %f, cfg_warm_bad);
+catch
+    caught_warm_bad = %t;
+end
+if isfile(cp_13g) then mdelete(cp_13g); end
+assert_true(caught_warm_bad & spy_td_calls == c0_cache_guard, ..
+            "13g2. Invalid base_url fails closed even when warm cache exists");
+
+// 13h. P0.1.1/P0.1.2 Strict URL & Loopback Opt-In Matrix (individual assertions per hostile URL)
+cyrillic_homoglyph = "https://" + ascii([208, 176]) + "pi.twelvedata.com";
+hostile_urls = [
+    "http://api.twelvedata.com";
+    "https://api.twelvedata.com:8443";
+    "https://api.twelvedata.com:0";
+    "https://api.twelvedata.com:99999";
+    "https://api.twelvedata.com:abc";
+    "https://api.twelvedata.com.";
+    "https://api.twelvedata.com.evil.invalid";
+    "https://evil-api.twelvedata.com";
+    "https://api.twelvedata.com/unexpected/path";
+    "https://api.twelvedata.com\evil";
+    "https://api.twelvedata.com ";
+    "https://api.twelvedata.com" + ascii(10);
+    cyrillic_homoglyph;
+    "http://127.0.0.1:8080";
+    "http://localhost:8080"
+];
+c0_13h = spy_td_calls;
+for hi = 1:size(hostile_urls, 1)
+    [bu_h, ok_h, err_h] = mda_validate_base_url(hostile_urls(hi));
+    cfg_h = cfg_13b;
+    cfg_h.base_url = hostile_urls(hi);
+    caught_h = %f;
+    try
+        mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_h);
+    catch
+        caught_h = %t;
+    end
+    assert_true(~ok_h & caught_h, msprintf("13h[%02d]. Hostile/non-allowlisted base_url blocked pre-transport (%s)", hi, strsubst(hostile_urls(hi), ascii(10), "<LF>")));
+end
+assert_true(spy_td_calls == c0_13h, "13h_net. 0 http_get calls made across all hostile base_url checks");
+
+// Even with explicit loopback opt-in, malformed loopback authorities must fail while valid loopback passes
+bad_lb_urls = ["http://127.0.0.1:80.evil.invalid"; "http://localhost:99999"; "http://127.0.0.1:0"; "http://127.0.0.1:80.5"; "http://127.0.0.1:+80"; "https://api.twelvedata.com:8443"];
+bad_lb_rejected = %t;
+for li = 1:size(bad_lb_urls, 1)
+    [bu_l, ok_l, er_l] = mda_validate_base_url(bad_lb_urls(li), %t);
+    if ok_l then bad_lb_rejected = %f; end
+end
+[bu_443, ok_443, er_443] = mda_validate_base_url("https://api.twelvedata.com:443");
+[bu_lb_ok, ok_lb_ok, er_lb_ok, is_lb_flag] = mda_validate_base_url("http://127.0.0.1:18080", %t);
+assert_true(bad_lb_rejected & ok_443 & bu_443 == "https://api.twelvedata.com" & ok_lb_ok & is_lb_flag, ..
+            "13h2. Explicit :443 normalizes cleanly, loopback requires opt-in, and malformed loopback ports are rejected");
+
+// 13i. Strict HTTP status handling (redirects 301/302/307/308, non-200 0/100/203/206/300/304/403/500, empty 200, arg mismatch)
+redir_codes = [301, 302, 303, 307, 308];
+all_redir_rejected = %t;
+cfg_13i = cfg_13b;
+cfg_13i.cache_enabled = %t;
+cp_13i = mda_cache_path("TESTCACHE_REDIR_SYM", "NASDAQ", 50);
+if isfile(cp_13i) then mdelete(cp_13i); end
+for ri = 1:size(redir_codes, "*")
+    spy_td_mode = "ok";
+    spy_td_forced_hc = redir_codes(ri);
+    data_r = [];
+    caught_r = %f;
+    try
+        data_r = mda_fetch_market_data("TESTCACHE_REDIR_SYM", "NASDAQ", 50, %t, cfg_13i);
+    catch
+        caught_r = %t;
+    end
+    if ~caught_r | ~isempty(data_r) | isfile(cp_13i) then all_redir_rejected = %f; end
+end
+non200_other = [0, 100, 203, 206, 300, 304, 403, 500];
+all_other_non200_rejected = %t;
+for ni = 1:size(non200_other, "*")
+    spy_td_mode = "ok";
+    spy_td_forced_hc = non200_other(ni);
+    data_n = [];
+    caught_n = %f;
+    try
+        data_n = mda_fetch_market_data("TESTCACHE_REDIR_SYM", "NASDAQ", 50, %t, cfg_13i);
+    catch
+        caught_n = %t;
+    end
+    if ~caught_n | ~isempty(data_n) | isfile(cp_13i) then all_other_non200_rejected = %f; end
+end
+spy_td_forced_hc = 200;
+spy_td_mode = "empty_200";
+empty_200_caught = %f;
+try
+    mda_fetch_market_data("TESTCACHE_REDIR_SYM", "NASDAQ", 50, %t, cfg_13i);
+catch
+    empty_200_caught = %t;
+end
+spy_td_mode = "sig_mismatch";
+sig_err = "";
+try
+    mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_13b);
+catch
+    sig_err = strcat(lasterror(), " ");
+end
+assert_true(all_redir_rejected & all_other_non200_rejected & empty_200_caught & ~isfile(cp_13i), ..
+            "13i. HTTP 30x redirects, non-200 statuses (0/100/203/206/300/304/403/500), and empty 200 reject cleanly without parsing data or caching");
+assert_true(strindex(sig_err, "Market data transport error") <> [] & strindex(sig_err, "Unable to reach Twelve Data API") == [], ..
+            "13i2. Transport signature mismatch is separated cleanly from network reachability error");
+
+// 13i3. Non-JSON 200 body beginning with key characters leaks zero characters (P3-5)
+spy_td_forced_hc = 200;
+spy_td_mode = "nonjson_key";
+nj_err = "";
+try
+    mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_13b);
+catch
+    nj_err = strcat(lasterror(), " ");
+end
+assert_true(strindex(nj_err, "TDKEY") == [] & strindex(nj_err, "12345") == [] & strindex(nj_err, "non-JSON") <> [], ..
+            "13i3. Non-JSON HTTP 200 reply beginning with key characters leaks zero characters");
+
+// 13j. Timeout validation & clamping [1, 120]
+spy_td_mode = "ok"; spy_td_forced_hc = 200;
+tmo_in  = [0, -5, %nan, %inf, 0.5, 500, 45];
+tmo_exp = [15, 15, 15,  15,   1,   120, 45];
+tmo_ok = %t;
+for ti = 1:size(tmo_in, "*")
+    cfg_t = cfg_13b;
+    cfg_t.timeout_seconds = tmo_in(ti);
+    mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_t);
+    if spy_td_tmo <> tmo_exp(ti) then tmo_ok = %f; end
+end
+assert_true(tmo_ok, "13j. Timeout values (0, negative, NaN, Inf, 0.5, 500, 45) sanitize and clamp accurately");
+
+// 13k. Cache source origin isolation (V-5 / N-2): loopback fetch cannot satisfy official cache lookup and read-only lookup creates no directory
+[unseen_orig, unseen_tag] = mda_cache_origin("twelvedata", "http://127.0.0.1:19999");
+unseen_dir = fileparts(mda_cache_path("UNSEEN_13K", "NASDAQ", 50, unseen_orig));
+if isdir(unseen_dir) then try rmdir(unseen_dir); catch end end
+[c_unseen, is_unseen] = mda_read_cache("UNSEEN_13K", "NASDAQ", 50, 4.0, unseen_orig);
+n2_clean = ~is_unseen & ~isdir(unseen_dir);
+if isdir(unseen_dir) then try rmdir(unseen_dir); catch end end
+assert_true(n2_clean, "13k0. Read-only cache lookup for unseen origin creates no empty directory");
+
+cfg_lb_cache = cfg_13b;
+cfg_lb_cache.cache_enabled = %t;
+cfg_lb_cache.allow_loopback_base_url = %t;
+cfg_lb_cache.base_url = "http://127.0.0.1:18089";
+d_lb = mda_fetch_market_data("TESTCACHE_SEC_13K", "NASDAQ", 50, %t, cfg_lb_cache);
+[ok_orig, tag_orig] = mda_cache_origin("twelvedata", "http://127.0.0.1:18089");
+[c_lb_hit, is_lb_hit] = mda_read_cache("TESTCACHE_SEC_13K", "NASDAQ", 50, 4.0, ok_orig);
+[c_off_hit, is_off_hit] = mda_read_cache("TESTCACHE_SEC_13K", "NASDAQ", 50, 4.0, "twelvedata|https://api.twelvedata.com");
+c0_13k = spy_td_calls;
+cfg_off_13k = cfg_13b;
+cfg_off_13k.cache_enabled = %t;
+d_off_13k = mda_fetch_market_data("TESTCACHE_SEC_13K", "NASDAQ", 50, %f, cfg_off_13k);
+cp_lb_13k = mda_cache_path("TESTCACHE_SEC_13K", "NASDAQ", 50, ok_orig);
+cp_off_13k = mda_cache_path("TESTCACHE_SEC_13K", "NASDAQ", 50);
+// Also verify manual cross-origin copy into official path is rejected by _cache_meta.source_origin check
+mputl(mgetl(cp_lb_13k), cp_off_13k);
+[c_poison, is_poison_ok] = mda_read_cache("TESTCACHE_SEC_13K", "NASDAQ", 50, 4.0, "twelvedata|https://api.twelvedata.com");
+if isfile(cp_lb_13k) then mdelete(cp_lb_13k); end
+if isfile(cp_off_13k) then mdelete(cp_off_13k); end
+lb_dir_13k = fileparts(cp_lb_13k);
+if isdir(lb_dir_13k) then try rmdir(lb_dir_13k); catch end end
+assert_true(d_lb.n > 30 & is_lb_hit & ~is_off_hit & spy_td_calls == c0_13k + 1 & ~is_poison_ok, ..
+            "13k. Cache is isolated by provider+origin URL and rejects cross-origin _cache_meta poisoning");
+
+// 13l. Credential redaction: URL-encoded key, Base64-encoded key, and >=8-char truncated prefix without over-redaction
+raw_sec_13l = "TD+Sec/Key=13L_999";
+b64_sec_13l = mda_base64_encode(raw_sec_13l);
+url_sec_13l = mda_url_encode_token(raw_sec_13l, %f, %f);
+pref_sec_13l = part(raw_sec_13l, 1:10);
+noisy_msg_13l = "Unable to reach Twelve Data API: raw=" + raw_sec_13l + " url=" + url_sec_13l + ..
+                " b64=" + b64_sec_13l + " partial=" + pref_sec_13l + "... for symbol AAPL";
+san_13l = mda_sanitize_error(noisy_msg_13l, raw_sec_13l);
+assert_true(strindex(san_13l, raw_sec_13l) == [] & strindex(san_13l, url_sec_13l) == [] & ..
+            strindex(san_13l, b64_sec_13l) == [] & strindex(san_13l, pref_sec_13l) == [] & ..
+            strindex(san_13l, "Unable to reach Twelve Data API") <> [] & strindex(san_13l, "symbol AAPL") <> [], ..
+            "13l. mda_sanitize_error masks raw, URL-encoded, Base64-encoded, and >=8-char prefixes cleanly");
+
+// 13m. Provider response meta.symbol mismatch rejection & credential-echo defense (V-7)
+cfg_13m = cfg_13b;
+cfg_13m.cache_enabled = %t;
+cp_13m = mda_cache_path("TESTCACHE_MISMATCH_SYM", "NASDAQ", 50);
+if isfile(cp_13m) then mdelete(cp_13m); end
+spy_td_mode = "mismatch_msft"; spy_td_forced_hc = 200;
+err_msft = "";
+try
+    mda_fetch_market_data("TESTCACHE_MISMATCH_SYM", "NASDAQ", 50, %t, cfg_13m);
+catch
+    err_msft = strcat(lasterror(), " ");
+end
+spy_td_mode = "mismatch_secret";
+err_msec = "";
+try
+    mda_fetch_market_data("TESTCACHE_MISMATCH_SYM", "NASDAQ", 50, %t, cfg_13m);
+catch
+    err_msec = strcat(lasterror(), " ");
+end
+// Direct 4-arg call also enforces meta.symbol match by default
+msft_direct_payload = fromJSON(strsubst(strcat(mgetl(mock_aapl_path), ""), """AAPL""", """MSFT"""));
+err_msft_dir = "";
+try
+    mda_parse_timeseries_response(msft_direct_payload, "AAPL", "NASDAQ", %f);
+catch
+    err_msft_dir = strcat(lasterror(), " ");
+end
+assert_true(strindex(err_msft, "symbol mismatch") <> [] & strindex(err_msft_dir, "symbol mismatch") <> [] & ~isfile(cp_13m) & ..
+            strindex(err_msec, "symbol mismatch") <> [] & strindex(err_msec, "TD_UNIT_SECRET_888") == [], ..
+            "13m. Mismatched or secret-echoing meta.symbol is rejected cleanly without caching");
+assert_true(mda_symbols_match("INFY.NS", "INFY", "NSE") & ~mda_symbols_match("BRK.A", "BRK.B", "NYSE") & ..
+            ~mda_symbols_match("INFY.NS", "INFY.BO", "NSE") & ~mda_symbols_match("INFY", "INFY.BO", "NSE") & ..
+            ~mda_symbols_match("INFY.NS", "INFY.BO", "AUTO"), ..
+            "13m2. NSE suffix match works while BRK.A vs BRK.B and .NS vs .BO cross-exchange confusion fail");
+
+// 13n. Fail-closed Legacy & Malformed Cache Handling (P0.1.2 §2 / R-1 / X17)
+leg_sym = "TESTCACHE_LEGACY_13N";
+leg_off_path = mda_cache_path(leg_sym, "NASDAQ", 50, "twelvedata|https://api.twelvedata.com", %t);
+base_ok_st = fromJSON(strsubst(strcat(mgetl(mock_aapl_path), ""), """AAPL""", """" + leg_sym + """"));
+// 13n1. Legacy entry with _cache_meta missing source_origin (P0.1 shape) MUST be rejected & not rewritten by mda_read_cache
+leg_no_orig = base_ok_st;
+leg_no_orig._cache_meta = struct("retrieved_at", mda_current_iso_time(), "retrieved_sec", getdate("s"), "symbol", leg_sym, "exchange", "NASDAQ", "outputsize", 50);
+mputl(toJSON(leg_no_orig), leg_off_path);
+before_13n1 = strcat(mgetl(leg_off_path), "");
+[c_n1, ok_n1] = mda_read_cache(leg_sym, "NASDAQ", 50, 4.0, "twelvedata|https://api.twelvedata.com");
+after_13n1 = strcat(mgetl(leg_off_path), "");
+assert_true(~ok_n1 & before_13n1 == after_13n1, "13n1. Legacy cache entry lacking source_origin is rejected without rewriting file");
+
+// 13n2. Legacy entry completely lacking _cache_meta MUST be rejected
+mputl(toJSON(base_ok_st), leg_off_path);
+[c_n2, ok_n2] = mda_read_cache(leg_sym, "NASDAQ", 50, 4.0, "twelvedata|https://api.twelvedata.com");
+assert_true(~ok_n2, "13n2. Cache entry without _cache_meta is rejected (fail-closed)");
+
+// 13n3. Malformed _cache_meta or invalid/empty source_origin MUST be rejected
+bad_metas = list("string_meta", struct("retrieved_at", "2026-12-06", "source_origin", 123), struct("retrieved_at", "2026-12-06", "source_origin", ""));
+meta_mal_ok = %t;
+for mi = 1:size(bad_metas)
+    bad_st = base_ok_st;
+    bad_st._cache_meta = bad_metas(mi);
+    mputl(toJSON(bad_st), leg_off_path);
+    [c_nm, ok_nm] = mda_read_cache(leg_sym, "NASDAQ", 50, 4.0, "twelvedata|https://api.twelvedata.com");
+    if ok_nm then meta_mal_ok = %f; end
+end
+assert_true(meta_mal_ok, "13n3. Malformed _cache_meta and non-string/empty source_origin are rejected");
+
+// 13n4. Legacy entry inside non-official origin directory lacking source_origin MUST be rejected (kills X17)
+[lb_orig_n4, lb_tag_n4] = mda_cache_origin("twelvedata", "http://127.0.0.1:18090");
+leg_lb_path = mda_cache_path(leg_sym, "NASDAQ", 50, lb_orig_n4, %t);
+mputl(toJSON(leg_no_orig), leg_lb_path);
+[c_n4, ok_n4] = mda_read_cache(leg_sym, "NASDAQ", 50, 4.0, lb_orig_n4);
+mdelete(leg_lb_path);
+try rmdir(fileparts(leg_lb_path)); catch end
+assert_true(~ok_n4, "13n4. Non-official cache entry missing source_origin is rejected");
+
+// 13n5. Valid current-format official-origin cache entry IS accepted within TTL & expires cleanly when TTL <= 0
+w_n5 = mda_write_cache(leg_sym, "NASDAQ", 50, base_ok_st, "twelvedata|https://api.twelvedata.com");
+[c_n5, ok_n5] = mda_read_cache(leg_sym, "NASDAQ", 50, 4.0, "twelvedata|https://api.twelvedata.com");
+[c_n5_exp, ok_n5_exp] = mda_read_cache(leg_sym, "NASDAQ", 50, -0.01, "twelvedata|https://api.twelvedata.com");
+if isfile(leg_off_path) then mdelete(leg_off_path); end
+assert_true(w_n5 & ok_n5 & ~ok_n5_exp, "13n5. Valid current-format official cache entry is accepted within TTL and rejected when expired");
+
+// 13o. Provider Response Identity completeness & meta sanitization (P0.1.2 §3 / R-2 / X15)
+no_meta_pl = struct("status", "ok", "values", msft_direct_payload.values);
+no_sym_pl = struct("status", "ok", "meta", struct("exchange", "NASDAQ"), "values", msft_direct_payload.values);
+empty_sym_pl = msft_direct_payload; empty_sym_pl.meta.symbol = "";
+num_sym_pl = msft_direct_payload; num_sym_pl.meta.symbol = 123;
+exch_bad_pl = fromJSON(strcat(mgetl(mock_aapl_path), "")); exch_bad_pl.meta.exchange = "NYSE";
+all_id_rejected = %t;
+for id_pl = list(no_meta_pl, no_sym_pl, empty_sym_pl, num_sym_pl, exch_bad_pl)
+    caught_id = %f;
+    try
+        mda_parse_timeseries_response(id_pl, "AAPL", "NASDAQ", %f);
+    catch
+        caught_id = %t;
+    end
+    if ~caught_id then all_id_rejected = %f; end
+end
+meta_leak_pl = fromJSON(strcat(mgetl(mock_aapl_path), ""));
+meta_leak_pl.meta.currency = "USD_LEAK_TD_META_SECRET_77";
+meta_leak_pl.meta.exchange_timezone = "TZ_LEAK_TD_META_SECRET_77";
+d_meta_san = mda_parse_timeseries_response(meta_leak_pl, "AAPL", "NASDAQ", %f, "TD_META_SECRET_77", %t);
+assert_true(all_id_rejected & strindex(d_meta_san.currency, "TD_META_SECRET_77") == [] & strindex(d_meta_san.timezone, "TD_META_SECRET_77") == [], ..
+            "13o. Missing/malformed meta.symbol, exchange mismatch rejected; leaked secrets inside meta.currency/timezone sanitized");
+
+// 13p. Loopback Configuration Boundary Enforcement (P0.1.2 §4 / R-4 / X06 / C4b)
+tmp_lb_cfg = TMPDIR + filesep() + "test_p012_lb_cfg.json";
+mputl("{""provider"":""twelvedata"",""api_key"":""TD_LB_CFG_KEY_123"",""base_url"":""http://127.0.0.1:18080"",""allow_loopback_base_url"":true}", tmp_lb_cfg);
+cfg_loaded_lb = mda_load_config(tmp_lb_cfg);
+mdelete(tmp_lb_cfg);
+c0_13p = spy_td_calls;
+caught_cfg_lb = %f;
+try
+    mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_loaded_lb);
+catch
+    caught_cfg_lb = %t;
+end
+// Struct lacking allow_loopback_base_url field OR having non-boolean types must also reject loopback
+cfg_no_field = struct("provider", "twelvedata", "api_key", "TD_LB_CFG_KEY_123", "base_url", "http://127.0.0.1:18080", "cache_enabled", %f);
+caught_no_field = %f;
+try
+    mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_no_field);
+catch
+    caught_no_field = %t;
+end
+cfg_bad_type = cfg_13b; cfg_bad_type.base_url = "http://127.0.0.1:18080"; cfg_bad_type.allow_loopback_base_url = "true";
+caught_bad_type = %f;
+try
+    mda_fetch_market_data("AAPL", "NASDAQ", 50, %t, cfg_bad_type);
+catch
+    caught_bad_type = %t;
+end
+assert_true(~cfg_loaded_lb.allow_loopback_base_url & caught_cfg_lb & caught_no_field & caught_bad_type & spy_td_calls == c0_13p, ..
+            "13p. JSON config allow_loopback_base_url:true, missing field, and non-boolean flag all fail closed with 0 HTTP calls");
+
+// 13q. Extended Credential Redaction: lowercase, >=8 suffix/prefix, shifted Base64 & Base64url, double percent-encoding, JSON \/
+raw_sec_13q = "TD_Sec+99/Key_4242";
+low_sec_13q = convstr(raw_sec_13q, "l");
+suf_sec_13q = part(raw_sec_13q, (length(raw_sec_13q) - 8):length(raw_sec_13q));
+pref_sec_13q = part(raw_sec_13q, 1:9);
+b64_off1 = mda_base64_encode("x" + raw_sec_13q);
+b64_off2 = mda_base64_encode("xx" + raw_sec_13q);
+b64_url0 = mda_b64_to_b64url(mda_base64_encode(raw_sec_13q));
+dbl_url_q = mda_url_encode_token(mda_url_encode_token(raw_sec_13q, %f, %f), %f, %f);
+json_sl_q = strsubst(raw_sec_13q, "/", "\/");
+noisy_13q = "Market data error (HTTP 429) on INFY/NSE: lc=" + low_sec_13q + ..
+            " pref=" + pref_sec_13q + "... suf=..." + suf_sec_13q + ..
+            " b64_1=" + b64_off1 + " b64_2=" + b64_off2 + " b64u=" + b64_url0 + ..
+            " dbl=" + dbl_url_q + " jsl=" + json_sl_q;
+san_13q = mda_sanitize_error(noisy_13q, raw_sec_13q);
+// Check stripped leaked core strings (note: shifted Base64 embeds unaligned middle bytes while outer padding chars belong to x/xx)
+assert_true(strindex(san_13q, low_sec_13q) == [] & strindex(san_13q, suf_sec_13q) == [] & strindex(san_13q, pref_sec_13q) == [] & ..
+            strindex(san_13q, b64_url0) == [] & strindex(san_13q, dbl_url_q) == [] & strindex(san_13q, json_sl_q) == [] & ..
+            strindex(san_13q, mda_base64_encode(part(raw_sec_13q, 3:17))) == [] & ..
+            strindex(san_13q, mda_base64_encode(part(raw_sec_13q, 2:16))) == [] & ..
+            strindex(san_13q, "Market data error (HTTP 429) on INFY/NSE") <> [], ..
+            "13q. Extended redaction masks lowercase, >=8 suffix/prefix, shifted Base64, Base64url, double-encoded, and \/ forms cleanly");
+
+clear http_get spy_td_calls spy_td_url spy_td_hdrs spy_td_tmo spy_td_fol spy_td_verb spy_td_nargs spy_td_mode spy_td_forced_hc;
+exec(adapter_path, -1);
 
 
 // ---------------------------------------------------------------------------

@@ -6,15 +6,17 @@ global GETN GMODE gui app_state APP_DIR; GETN = 0; GMODE = "ok";
 funcprot(0);
 function st = host(c); st = 7; endfunction
 function r = http_post(varargin); error("AUDIT: http_post blocked"); endfunction
-function r = http_get(u)
+function [r, hc] = http_get(u, headers, timeout, follow, verbose)
     global GETN GMODE APP_DIR
     GETN = GETN + 1;
     if GMODE == "ok" then
+        hc = 200;
         r = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
     elseif GMODE == "throw_url" then
-        error("CURL failed for " + u);
+        error("CURL failed for " + u + " with " + strcat(headers, " "));
     else
-        r = "{""status"":""error"",""code"":401,""message"":""apikey TDGUIKEY777 is invalid""}";
+        hc = 401;
+        r = "{""status"":""error"",""code"":401,""message"":""Authorization: apikey TDGUIKEY777 is invalid""}";
     end
 endfunction
 function note(m); mprintf("[%s] %s\n", getenv("SV_TAG", "?"), strcat(string(m(:))', " | ")); endfunction

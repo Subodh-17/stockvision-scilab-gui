@@ -1,4 +1,4 @@
-﻿# StockVision V3 â€” Phase 8.1 Final Consistency Review
+# StockVision V3 â€” Phase 8.1 Final Consistency Review
 
 **Date**: 2026-10-25
 **Reviewer**: Quantitative Systems Release Engineering & Quality Audit
@@ -13,7 +13,7 @@
 ## 1. Discrepancy Analysis: 52 Checks (Repo) vs 50 Checks (Clean Release) in `verify_e2e_release.sce`
 
 ### 1.1 Root Cause
-In [`01_Source_Code/scilab_gui_app/tools/verify_e2e_release.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/tools/verify_e2e_release.sce), lines 81â€“91 contain a conditional block guarding real market cached data verification:
+In [`01_Source_Code/scilab_gui_app/tools/verify_e2e_release.sce`](01_Source_Code/scilab_gui_app/tools/verify_e2e_release.sce), lines 81â€“91 contain a conditional block guarding real market cached data verification:
 
 ```scilab
 // Real Market Data Verification (from local cache when available)
@@ -77,7 +77,7 @@ Executed `run_reproducible_benchmark.sce` under strict no-cache enforcement (`ST
 
 ## 3. Release Package File Hash Verification
 
-Compared cryptographic SHA256 hashes between the working repository files and the freshly extracted files from [`StockVision_Release_Package_V3.zip`](file:///E:/Projects/StockVision_Release_Package_V3.zip):
+Compared cryptographic SHA256 hashes between the working repository files and the freshly extracted files from `StockVision_Release_Package_V3.zip` (external archive):
 
 | File Path | Working Tree SHA256 (Prefix) | Extracted Archive SHA256 (Prefix) | Hash Match |
 |---|:---:|:---:|:---:|
@@ -96,15 +96,15 @@ Compared cryptographic SHA256 hashes between the working repository files and th
 ## 4. Diff & Security Inspection
 
 ### 4.1 Tracked Files (4 Modified)
-1. **[`01_Source_Code/scilab_gui_app/run_reproducible_benchmark.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/run_reproducible_benchmark.sce)**:
+1. **[`01_Source_Code/scilab_gui_app/run_reproducible_benchmark.sce`](01_Source_Code/scilab_gui_app/run_reproducible_benchmark.sce)**:
    - Added `STOCKVISION_NO_CACHE` and `STOCKVISION_BENCHMARK_OUT` environment variable handlers.
    - Added offline synthetic dataset discovery fallback for `blue_chip_stock.csv` and `volatile_stock.csv`.
    - Zero modifications to forecasting models, validation logic, or statistical math.
-2. **[`PHASE3_AI_EXPLANATION_VALIDATION.md`](file:///E:/Projects/StockVision/PHASE3_AI_EXPLANATION_VALIDATION.md)**:
+2. **[`PHASE3_AI_EXPLANATION_VALIDATION.md`](PHASE3_AI_EXPLANATION_VALIDATION.md)**:
    - Line 217 sanitized from `C:\Users\Subodh\...` to `docs/artifacts/phase3_ai_explanation_validation.md`.
-3. **[`PHASE6_RELEASE_PACKAGE.md`](file:///E:/Projects/StockVision/PHASE6_RELEASE_PACKAGE.md)**:
+3. **[`PHASE6_RELEASE_PACKAGE.md`](PHASE6_RELEASE_PACKAGE.md)**:
    - Corrected GUI assertion count to 55; separated 666 unit assertions, 95/91 benchmark checks, and 52 release gate checks.
-4. **[`README.md`](file:///E:/Projects/StockVision/README.md)**:
+4. **[`README.md`](README.md)**:
    - Corrected GUI assertion count to 55; separated 666 unit assertions from benchmark and gate checks.
 
 ### 4.2 Untracked Files (3 Files)

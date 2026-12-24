@@ -32,13 +32,14 @@ for k = 1:3
     on_run_analysis();
     ck(has(app_state.analysis) & app_state.analysis.metrics.rmse > 0, "model " + string(k) + ": Run Analysis -> " + app_state.analysis.name);
     ck(size(gui.ax_main.children, "*") >= 4, "model " + string(k) + ": main chart drawn inside the main figure");
+    ck((strindex(get(gui.key_main, "string"), "95% PI") == []) == (k == 3), "model " + string(k) + ": chart key says 95% PI only for true prediction intervals");
 end
 ck(size(winsid(), "*") == 1, "after 3 analyses: still exactly one window");
 ck(en(gui.btn_backtest) == "on" & en(gui.btn_export) == "on", "after analysis: Run Backtest and Export enabled");
 
 // Compare + walk-forward
 on_compare();
-ck(has(app_state.cmp) & size(app_state.cmp.M, 1) == 4, "Compare Models: 4-model comparison filled");
+ck(has(app_state.cmp) & size(app_state.cmp.M, 1) == 5 & or(app_state.cmp.labels == "Ridge"), "Compare Models: 5-model comparison filled (incl. Ridge)");
 ck(size(gui.ax_cmp.children, "*") >= 2, "Compare Models: comparison chart drawn in the main figure");
 on_walk_forward();
 ck(app_state.cmp.wf.n_used == 5, "Walk Forward: 5 folds used");
@@ -114,7 +115,8 @@ ck(~ok & ~has(app_state.data), "bad CSV: load fails cleanly with an error, no cr
 ck(isfield(gui, "ed_symbol") & isfield(gui, "btn_fetch"), "market data GUI: symbol edit box and Fetch button exist");
 set(gui.dataset_popup, "value", 7); on_dataset_changed();
 ck(has(app_state.data) & app_state.data.n == 65, "market data GUI: AAPL mock fixture loads with 65 bars");
-ck(app_state.dq.provider == "Twelve Data" & app_state.dq.symbol == "AAPL", "market data GUI: Data Quality retains Twelve Data AAPL provenance");
+ck(app_state.dq.provider == "StockVision Mock (synthetic)" & app_state.dq.symbol == "AAPL", "market data GUI: Data Quality shows the mock as synthetic");
+ck(strindex(dataset_label(), "MOCK AAPL") == 1 & strindex(dataset_label() + strcat(app_state.info_dq, " "), "Twelve Data") == [], "market data GUI: mock data never credits Twelve Data");
 on_run_analysis();
 ck(has(app_state.analysis) & app_state.analysis.next_price > 0, "market data GUI: Run Analysis executes on AAPL market feed");
 ck(strindex(gui.ax_main.y_label.text, "USD") <> [], "market data GUI: Y-axis label displays USD currency for AAPL");
@@ -156,10 +158,22 @@ on_run_analysis();
 set(gui.dataset_popup, "value", 4); on_dataset_changed();
 ck(~has(app_state.data) & ~has(app_state.analysis), "live dropdown: clears stale synthetic data and analysis until Fetch Live");
 
-// 2. Compare (LR 4-model) -> switch to Ridge -> Walk Forward must not crash
+// 2. Compare ALWAYS evaluates all 5 models (Naive, LR, AR, ES, Ridge) regardless of selected model;
+//    switching models preserves app_state.cmp AND adopts valid analysis for the selected model.
 set(gui.dataset_popup, "value", 1); on_dataset_changed();
 set(gui.model_popup, "value", 1); on_model_changed();
 on_compare();
+ck(has(app_state.cmp) & size(app_state.cmp.M, 1) == 5 & or(app_state.cmp.labels == "Ridge"), ..
+   "5-model compare: selecting LR still evaluates all 5 models including Ridge");
+switch_ok = %t;
+exp_keys = ["LR", "AR", "ES", "RIDGE"];
+for mk_i = [2, 3, 4, 1]
+    set(gui.model_popup, "value", mk_i); on_model_changed();
+    if ~has(app_state.cmp) | size(app_state.cmp.M, 1) <> 5 | ~has(app_state.analysis) | app_state.analysis.model_type <> exp_keys(mk_i) then
+        switch_ok = %f;
+    end
+end
+ck(switch_ok, "5-model switch: LR->AR->ES->RIDGE->LR preserves 5-model comparison and valid selected analysis");
 set(gui.model_popup, "value", 4); on_model_changed();
 wf_ridge_ok = %t;
 try
@@ -167,7 +181,7 @@ try
 catch
     wf_ridge_ok = %f;
 end
-ck(wf_ridge_ok & has(app_state.cmp) & size(app_state.cmp.M, 1) == 5, "model switch -> Ridge Walk Forward: no crash, expands cleanly to 5 models");
+ck(wf_ridge_ok & has(app_state.cmp) & size(app_state.cmp.M, 1) == 5, "model switch -> Ridge Walk Forward: no crash, keeps all 5 models");
 
 // 3. Invalid edit field causes build_rep() to fail with clear validation message (not Unknown field)
 set(gui.ed_buy, "string", "not_a_number");
@@ -248,6 +262,24 @@ ck(has(app_state.cmp) & has(app_state.analysis), ..
    "F-10 GUI: invalid unused strategy field does not block Walk Forward when no analysis exists");
 set(gui.ed_buy, "string", "0.5");
 
+// 6b. P2-7 & P3-6: model switch clears stale backtest & invalid strategy field reports error cleanly
+set(gui.dataset_popup, "value", 1); on_dataset_changed();
+set(gui.model_popup, "value", 1); on_model_changed();
+on_run_analysis(); on_compare(); on_run_backtest();
+ck(has(app_state.bt), "P2-7 setup: backtest populated before model switch");
+eq_types = []; for eq_c = gui.ax_eq.children, eq_types = [eq_types, eq_c.type]; end
+eq_b = gui.ax_eq.data_bounds; eq_v = [app_state.bt.strategy_value; app_state.bt.buyhold_value];
+ck(~or(eq_types == "Legend") & strindex(get(gui.key_eq, "string"), "Strategy") <> [] & min(eq_v) > eq_b(1, 2) & max(eq_v) < eq_b(2, 2), ..
+   "Equity chart: key sits above the plot, so no legend can hide curves or trades");
+set(gui.model_popup, "value", 4); on_model_changed();
+ck(~has(app_state.bt) & has(app_state.cmp) & has(app_state.analysis) & app_state.analysis.model_type == "RIDGE", ..
+   "P2-7 GUI: switching models after comparison clears stale backtest while preserving 5-model cmp");
+set(gui.ed_buy, "string", "abc");
+set(gui.model_popup, "value", 2); on_model_changed();
+ck(strindex(get(gui.status, "string"), "Invalid strategy parameter") <> [] & ~has(app_state.analysis), ..
+   "P3-6 GUI: invalid strategy field on model switch shows validation error instead of silently using defaults");
+set(gui.ed_buy, "string", "0.5");
+
 // 7. F-2 + BUG-08 GUI: Gemini cloud mode triggers zero host/http calls on ordinary actions and zero URL/temp/status leak on Explain
 setenv("STOCKVISION_AI_KEY", "AIzaSy_GUI_ADVERSARIAL_777");
 global g_host_cnt g_post_cnt g_post_url g_post_hdrs;
@@ -307,31 +339,97 @@ ck(strindex(st_mal, "Malformed JSON config") <> [] & strindex(st_mal, "API key r
 ck(strindex(dq_mal, "MARKET DATA CONFIGURATION ERROR") <> [] & strindex(dq_mal, "No Dataset Loaded") <> [], ..
    "TD GUI config: empty Live placeholder Info panel avoids false active-dataset claim");
 
-// 8b. Mocked valid config + mocked http_get on Live India NSE (INFY) succeeds without key leakage
+// 8b. Mocked valid config + mocked http_get on Live India NSE (INFY) uses header auth & zero key leakage
 function dummy_cfg = mda_load_config(p)
     dummy_cfg = mda_default_config();
     dummy_cfg.api_key = "TD_GUI_DUMMY_SECRET_42";
     dummy_cfg.cache_enabled = %f;
     dummy_cfg.config_source = "mocked_test_config";
 endfunction
-global g_td_http_url g_td_http_hdrs; g_td_http_url = ""; g_td_http_hdrs = [];
+global g_td_http_url g_td_http_hdrs g_td_http_tmo g_td_http_fol g_td_http_verb g_td_http_nargs g_td_http_mode;
+g_td_http_url = ""; g_td_http_hdrs = []; g_td_http_tmo = -1; g_td_http_fol = %t; g_td_http_verb = %t; g_td_http_nargs = 0; g_td_http_mode = "ok";
 function [r_td, hc_td] = http_get(u_td, headers, timeout, follow, verbose)
-    global g_td_http_url g_td_http_hdrs APP_DIR;
+    global g_td_http_url g_td_http_hdrs g_td_http_tmo g_td_http_fol g_td_http_verb g_td_http_nargs g_td_http_mode APP_DIR;
+    g_td_http_nargs = argn(2);
     g_td_http_url = u_td;
     g_td_http_hdrs = headers;
-    r_td = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
+    g_td_http_tmo = timeout;
+    g_td_http_fol = follow;
+    g_td_http_verb = verbose;
+    if g_td_http_mode == "auth401" then
+        hc_td = 401;
+        r_td = "{""status"":""error"",""code"":401,""message"":""prefix=TD_GUI_DU... suffix=...secret_42""}";
+        return;
+    elseif g_td_http_mode == "redir302" then
+        hc_td = 302;
+        r_td = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
+        return;
+    end
     hc_td = 200;
+    if g_td_http_mode == "nyse" then
+        r_td = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_aapl.json"), "");
+        r_td = strsubst(strsubst(r_td, """AAPL""", """JPM"""), """NASDAQ""", """NYSE""");
+        return;
+    end
+    r_td = strcat(mgetl(APP_DIR + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
 endfunction
 on_fetch_market_data();
 ck(has(app_state.data) & app_state.data.symbol == "INFY" & app_state.data.exchange == "NSE" & ..
    app_state.data.source_mode == "LIVE_MARKET", "TD GUI fetch: INFY NSE live fetch succeeds with resolved config");
-ck(strindex(g_td_http_url, "exchange=NSE") <> [] & strindex(convstr(g_td_http_url, "l"), "apikey") == [] & ..
-   or(g_td_http_hdrs == "Authorization: apikey TD_GUI_DUMMY_SECRET_42") & ..
+ck(g_td_http_nargs == 5 & g_td_http_fol == %f & g_td_http_verb == %f & g_td_http_tmo == 15 & ..
+   strindex(g_td_http_url, "https://api.twelvedata.com/time_series") == 1 & ..
+   strindex(g_td_http_url, "exchange=NSE") <> [] & strindex(convstr(g_td_http_url, "l"), "apikey") == [] & ..
+   strindex(g_td_http_url, "TD_GUI_DUMMY_SECRET_42") == [] & or(g_td_http_hdrs == "Authorization: apikey TD_GUI_DUMMY_SECRET_42") & ..
    strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [] & ..
    strindex(strcat(app_state.info_dq, " "), "TD_GUI_DUMMY_SECRET_42") == [], ..
-   "TD GUI fetch: header auth omits apikey from URL and leaks zero secrets in status bar or Data Quality panel");
-clear mda_load_config http_get;
+   "TD GUI fetch: enforces follow=%f, verbose=%f, timeout=15, HTTPS api.twelvedata.com, header auth, and zero secret leakage");
+
+// 8c. Provider 401 echoing standalone prefix & lowercase suffix (not covered by Authorization regex), and 302 redirect fail gracefully
+g_td_http_mode = "auth401";
+on_fetch_market_data();
+ck(strindex(get(gui.status, "string"), "Fetch failed:") <> [] & ..
+   strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [] & ..
+   strindex(get(gui.status, "string"), "TD_GUI_DU") == [] & ..
+   strindex(convstr(get(gui.status, "string"), "l"), "secret_42") == [] & ..
+   strindex(strcat(app_state.info_dq, " "), "TD_GUI_DUMMY_SECRET_42") == [], ..
+   "TD GUI fetch: 401 provider auth error masks >=8-char prefix and lowercase suffix outside Authorization line");
+g_td_http_mode = "redir302";
+on_fetch_market_data();
+ck(strindex(get(gui.status, "string"), "Fetch failed:") <> [] & strindex(get(gui.status, "string"), "302") <> [], ..
+   "TD GUI fetch: 302 redirect is blocked cleanly in GUI workflow");
+
+// 8c-2. US option sends no exchange, so NYSE tickers load; a non-US listing is refused
+set(gui.dataset_popup, "value", 4); on_dataset_changed();
+set(gui.ed_symbol, "string", "JPM"); g_td_http_mode = "nyse";
+on_fetch_market_data();
+ck(strindex(g_td_http_url, "symbol=JPM") <> [] & strindex(g_td_http_url, "exchange=") == [] && has(app_state.data) && ..
+   app_state.data.exchange == "NYSE" & strindex(get(gui.status, "string"), "NYSE") <> [], "TD GUI fetch: US option loads a NYSE ticker");
+set(gui.dataset_popup, "value", 4); on_dataset_changed();
+set(gui.ed_symbol, "string", "INFY"); g_td_http_mode = "ok";
+on_fetch_market_data();
+ck(~has(app_state.data) & strindex(get(gui.status, "string"), "not a US exchange") <> [], "TD GUI fetch: US option refuses a non-US listing");
+set(gui.dataset_popup, "value", 5); on_dataset_changed();
+clear mda_load_config http_get g_td_http_url g_td_http_hdrs g_td_http_tmo g_td_http_fol g_td_http_verb g_td_http_nargs g_td_http_mode;
 global APP_DIR;
+exec(APP_DIR + "market_data_adapter.sce", -1);
+
+// 8d. Real mda_load_config() in GUI ignores JSON allow_loopback_base_url:true with 0 HTTP calls to 127.0.0.1
+iso_8d = TMPDIR + filesep() + "sv_gui_iso_8d" + filesep();
+mkdir(iso_8d);
+mkdir(iso_8d + "config");
+mputl("{""provider"":""twelvedata"",""api_key"":""TD_GUI_DUMMY_SECRET_42"",""base_url"":""http://127.0.0.1:18080"",""allow_loopback_base_url"":true}", iso_8d + "config" + filesep() + "market_data_config.json");
+funcprot(0);
+function p8d = mda_project_root(); global iso_8d; p8d = iso_8d; endfunction
+global g_8d_calls iso_8d; g_8d_calls = 0;
+function [r8d, h8d] = http_get(u, h, t, f, v); global g_8d_calls; g_8d_calls = g_8d_calls + 1; r8d = ""; h8d = 200; endfunction
+on_fetch_market_data();
+ck(g_8d_calls == 0 & strindex(get(gui.status, "string"), "Fetch failed:") <> [] & ..
+   strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [], ..
+   "TD GUI boundary: real mda_load_config ignores allow_loopback_base_url=true with 0 loopback HTTP calls");
+mdelete(iso_8d + "config" + filesep() + "market_data_config.json");
+rmdir(iso_8d + "config");
+rmdir(iso_8d);
+clear mda_project_root http_get g_8d_calls iso_8d;
 exec(APP_DIR + "market_data_adapter.sce", -1);
 on_reset();
 

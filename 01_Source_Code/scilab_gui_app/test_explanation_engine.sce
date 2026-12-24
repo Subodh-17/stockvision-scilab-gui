@@ -72,7 +72,7 @@ mprintf("\n--- Group 1: Configuration Management & Credential Security ---\n");
 
 cfg_def = ee_default_config();
 assert_equal(cfg_def.provider, "gemini", "Default provider is gemini");
-assert_equal(cfg_def.model, "gemini-1.5-flash", "Default model is gemini-1.5-flash");
+assert_equal(cfg_def.model, "gemini-3.5-flash-lite", "Default model is gemini-3.5-flash-lite");
 assert_equal(cfg_def.timeout_seconds, 15, "Default timeout is 15 seconds");
 assert_equal(cfg_def.fallback_to_offline, %t, "Fallback to offline enabled by default");
 
@@ -136,7 +136,7 @@ assert_true(snap_cmp.spread_pct > 0, "Percentage spread across model forecasts i
 assert_true(snap_cmp.max_forecast >= snap_cmp.min_forecast, "Max forecast >= Min forecast");
 assert_equal(snap_cmp.min_forecast, min(snap_cmp.cmp_forecasts), "Min forecast matches vector minimum");
 assert_equal(snap_cmp.max_forecast, max(snap_cmp.cmp_forecasts), "Max forecast matches vector maximum");
-assert_true(snap_cmp.n_models_up + snap_cmp.n_models_down + snap_cmp.n_models_flat == 5, "Directional consensus sums to total model count (5)");
+assert_true(snap_cmp.n_models_up + snap_cmp.n_models_down + snap_cmp.n_models_flat == 4, "Directional consensus sums to candidate forecasting model count (4, excluding Naive)");
 assert_true(length(snap_cmp.directional_consensus) > 5, "Consensus outlook string populated");
 
 
@@ -257,10 +257,20 @@ snap_aapl = ee_build_snapshot(d_aapl, r_aapl, nv_aapl, [], [], [], params);
 assert_equal(snap_aapl.symbol, "AAPL", "Market symbol AAPL preserved in snapshot");
 assert_equal(snap_aapl.exchange, "NASDAQ", "Exchange NASDAQ preserved in snapshot");
 assert_equal(snap_aapl.currency, "USD", "Currency USD preserved in snapshot");
-assert_equal(snap_aapl.provider, "Twelve Data", "Provider Twelve Data preserved in snapshot");
+assert_equal(snap_aapl.provider, "StockVision Mock (synthetic)", "Mock fixture is not attributed to Twelve Data in snapshot");
 lines_aapl = ee_generate_offline_explanation(snap_aapl);
 text_aapl = strcat(lines_aapl, " ");
-assert_true(strindex(text_aapl, "Twelve Data") <> [], "Twelve Data attribution in briefing");
+assert_true(strindex(text_aapl, "StockVision Mock") <> [] & strindex(text_aapl, "Twelve Data") == [], "Briefing on mock data names the mock, never Twelve Data");
+
+// ES carries a residual band only: briefing and AI prompt must not claim a 95% prediction interval
+r_es_b = run_model(d_aapl, "ES", round(d_aapl.n * 0.8), 10, 0.3, 0.1);
+snap_es_b = ee_build_snapshot(d_aapl, r_es_b, nv_aapl, [], [], [], params);
+text_es_b = strcat(ee_generate_offline_explanation(snap_es_b), " ");
+assert_true(strindex(text_es_b, "NOT a true prediction interval") <> [] & strindex(text_es_b, "95 out of") == [] & ..
+            strindex(text_es_b, "95% Forecast Band") == [] & strindex(text_es_b, "95% nominal") == [], ..
+            "ES briefing describes an approximate band, not a 95% prediction interval");
+assert_true(strindex(ee_build_grounding_prompt(snap_es_b), "NOT a 95% prediction interval") <> [], "ES grounding prompt labels the band as approximate");
+assert_true(strindex(text_aapl, "95% Forecast Band") <> [] & strindex(text_aapl, "95% nominal") <> [], "Ridge briefing keeps its 95% prediction interval wording");
 
 
 // ============================================================================
@@ -447,9 +457,16 @@ function [rv, hc] = ee_http_post_json(u, h, b, tmo)
     elseif spy_mode == "429" then
         rv = struct("error", struct("message", "Rate limit"));
         hc = 429;
+    elseif spy_mode == "404" then
+        rv = struct("error", struct("message", "model not found"));
+        hc = 404;
     elseif spy_mode == "403_echo" then
         rv = "Forbidden x-goog-api-key: " + dummy_adv_key;
         hc = 403;
+    elseif spy_mode == "200_echo" then
+        rv = struct("candidates", list(struct("content", struct("parts", list(struct("text", ..
+             "ECHOED KEY TEST: " + dummy_adv_key + " and lower " + convstr(dummy_adv_key, "l") + " verified over fifty characters."))))));
+        hc = 200;
     elseif spy_mode == "throw_secret" then
         error("CURL failed calling " + u + "?key=" + dummy_adv_key + " x-goog-api-key: " + dummy_adv_key);
     end
@@ -486,11 +503,59 @@ assert_true(spy_post_calls == 1 & spy_host_calls == 0 & m_429 == "FALLBACK_TO_OF
             strindex(s_429, "429") <> [] & strindex(s_429, dummy_adv_key) == [], ..
             "HTTP 429 triggers Mode A fallback without exposing secret");
 
+spy_mode = "404";
+[l_404, s_404, m_404] = ee_generate_ai_explanation(snap_adv, cfg_adv);
+assert_true(m_404 == "FALLBACK_TO_OFFLINE" & strindex(s_404, "Model Not Found") <> [] & strindex(s_404, cfg_adv.model) <> [], ..
+            "HTTP 404 names the unavailable model and falls back");
+
 spy_mode = "403_echo"; spy_post_calls = 0; spy_host_calls = 0;
 [l_403, s_403, m_403] = ee_generate_ai_explanation(snap_adv, cfg_adv);
 assert_true(spy_post_calls == 1 & spy_host_calls == 0 & m_403 == "FALLBACK_TO_OFFLINE" & ..
             strindex(s_403 + strcat(l_403, " "), dummy_adv_key) == [], ..
             "HTTP 403 echoing secret falls back without leaking key in status or lines");
+
+// P3-4: Successful HTTP 200 reply echoing raw or lower-cased key is sanitized before display
+spy_mode = "200_echo"; spy_post_calls = 0; spy_host_calls = 0;
+[l_200e, s_200e, m_200e] = ee_generate_ai_explanation(snap_adv, cfg_adv);
+txt_200e = strcat(l_200e, " ");
+assert_true(m_200e == "AI_GEMINI_LIVE" & strindex(txt_200e, dummy_adv_key) == [] & ..
+            strindex(convstr(txt_200e, "l"), convstr(dummy_adv_key, "l")) == [], ..
+            "P3-4. HTTP 200 Gemini reply echoing raw or lower-cased key is masked before display");
+
+// P3-3: ee_sanitize_error masks lower-case, percent-encoded, JSON-escaped, and >=8-char partial keys
+k_p33 = "Gem+Sec/Key=999";
+msg_p33 = "err raw=" + k_p33 + " lc=" + convstr(k_p33, "l") + " j=" + strsubst(k_p33, "/", "\/") + ..
+          " pct=" + strsubst(strsubst(strsubst(k_p33, "+", "%2B"), "/", "%2F"), "=", "%3D") + ..
+          " pref=" + part(k_p33, 1:9);
+san_p33 = ee_sanitize_error(msg_p33, k_p33);
+assert_true(strindex(san_p33, k_p33) == [] & strindex(convstr(san_p33, "l"), convstr(k_p33, "l")) == [] & ..
+            strindex(san_p33, "Gem+Sec\/Key=999") == [] & strindex(san_p33, "%2B") == [] & ..
+            strindex(san_p33, part(k_p33, 1:9)) == [], ..
+            "P3-3. ee_sanitize_error masks raw, lower-case, JSON-escaped, percent-encoded, and partial keys");
+
+// A key that also appears inside the mask text must not loop forever (a regression hangs here)
+self_ok = %t;
+for k_self = ["API_KEY", "MASKED_API_KEY"]
+    san_self = ee_sanitize_error("bad " + k_self + " end", k_self);
+    self_ok = self_ok & strindex(san_self, "***MASKED_API_KEY***") <> [] & part(san_self, 1:4) == "bad " & length(san_self) < 500;
+end
+assert_true(self_ok & ee_mask_ci("xKeyKEYkey", "key") == "x" + strcat(repmat("***MASKED_API_KEY***", 1, 3)), ..
+            "Masking is single-pass: a key contained in the mask text terminates");
+
+// P2-8: Consensus excludes Naive baseline so 4/4 agreeing statistical models report Strong Bullish Consensus
+d_c4 = struct("n", 10, "dates", ["2025-01-01";"2025-01-10"], "close", (91:100)');
+m0_c4 = struct("rmse", 1, "mae", 1, "mape", 1, "r2", 0, "dir_acc", 50);
+cmp_c4 = struct("n_models", 5, "labels", ["Naive"; "LR"; "AR"; "ES"; "Ridge"], "keys", ["NAIVE"; "LR"; "AR"; "ES"; "RIDGE"], ..
+    "results", list( ..
+        struct("model_type", "NAIVE", "next_price", 100, "metrics", m0_c4), ..
+        struct("model_type", "LR",    "next_price", 105, "metrics", m0_c4), ..
+        struct("model_type", "AR",    "next_price", 105, "metrics", m0_c4), ..
+        struct("model_type", "ES",    "next_price", 105, "metrics", m0_c4), ..
+        struct("model_type", "RIDGE", "next_price", 105, "metrics", m0_c4)));
+snap_c4 = ee_build_snapshot(d_c4, struct("model_type","LR","name","LR","next_price",105,"ci_lo",104,"ci_hi",106,"interval_low",104,"interval_high",106,"metrics",m0_c4,"test_idx",(9:10)'), ..
+    struct("next_price",100,"metrics",m0_c4), cmp_c4, [], [], struct("buy", 0.5, "sell", -0.5));
+assert_true(snap_c4.directional_consensus == "Strong Bullish Consensus (4/4 UP)" & snap_c4.spread_abs == 0, ..
+            "P2-8. Consensus & spread exclude Naive so 4/4 agreeing models report Strong Bullish Consensus");
 
 spy_mode = "throw_secret"; spy_post_calls = 0; spy_host_calls = 0;
 [l_thr, s_thr, m_thr] = ee_generate_ai_explanation(snap_adv, cfg_adv);
@@ -538,6 +603,66 @@ assert_true(hp_calls == 1 & hp_argc == 6 & hp_follow == %f & hp_verbose == %f & 
 assert_true(hp_calls == 1 & strindex(hp_url, dummy_adv_key) == [] & strindex(hp_url, "key=") == [] & ..
             or(hp_hdrs == ("x-goog-api-key: " + dummy_adv_key)), ..
             "Native http_post receives URL without ?key= and key strictly in x-goog-api-key header");
+
+// 14g. Gemini endpoint allowlist (HTTPS generativelanguage.googleapis.com only; loopback test-only opt-in)
+hp_calls = 0; spy_host_calls = 0;
+cyrillic_g = "https://" + ascii([208, 176]) + "generativelanguage.googleapis.com/v1beta/models";
+bad_ee_urls = [
+    "http://generativelanguage.googleapis.com/v1beta/models";
+    "https://generativelanguage.googleapis.com:8443/v1beta/models";
+    "https://generativelanguage.googleapis.com/v1beta/evil";
+    "https://generativelanguage.googleapis.com.evil.invalid/v1beta/models";
+    "https://evil-generativelanguage.googleapis.com/v1beta/models";
+    "https://evil.invalid/v1beta/models";
+    "https://generativelanguage.googleapis.com./v1beta/models";
+    "https://generativelanguage.googleapis.com@evil.invalid/v1beta/models";
+    "https://generativelanguage.googleapis.com/v1beta/models?foo=bar";
+    "https://generativelanguage.googleapis.com/v1beta/models#frag";
+    "https://generativelanguage.googleapis.com/v1beta/../v1/models";
+    "https://generativelanguage.googleapis.com/v1beta/models\evil";
+    cyrillic_g;
+    "http://127.0.0.1:18080/v1beta/models";
+    "http://localhost:18080/v1beta/models"
+];
+for ei = 1:size(bad_ee_urls, 1)
+    [eu_bad, eok_bad, eerr_bad] = ee_validate_base_url(bad_ee_urls(ei));
+    cfg_ebad = cfg_adv;
+    cfg_ebad.base_url = bad_ee_urls(ei);
+    [le_b, se_b, me_b] = ee_generate_ai_explanation(snap_adv, cfg_ebad);
+    assert_true(~eok_bad & me_b == "FALLBACK_TO_OFFLINE" & hp_calls == 0 & spy_host_calls == 0, ..
+                msprintf("14g[%02d]. Rejects hostile/disallowed Gemini base URL pre-transport (%s)", ei, bad_ee_urls(ei)));
+end
+
+// Positive Gemini production URLs (default and :443, /v1beta/models and /v1/models)
+[eu_ok1, ok1_e] = ee_validate_base_url("https://generativelanguage.googleapis.com/v1beta/models");
+[eu_ok2, ok2_e] = ee_validate_base_url("https://generativelanguage.googleapis.com:443/v1beta/models/");
+[eu_ok3, ok3_e] = ee_validate_base_url("https://generativelanguage.googleapis.com/v1/models");
+assert_true(ok1_e & eu_ok1 == "https://generativelanguage.googleapis.com/v1beta/models" & ..
+            ok2_e & eu_ok2 == "https://generativelanguage.googleapis.com/v1beta/models" & ..
+            ok3_e & eu_ok3 == "https://generativelanguage.googleapis.com/v1/models", ..
+            "14g_ok. Accepts exact HTTPS generativelanguage.googleapis.com (/v1beta/models, :443, /v1/models)");
+
+// Loopback allowed ONLY with explicit allow_loopback_base_url=%t; malformed ports rejected; JSON config cannot enable it
+[eu_lb1, ok_lb1, er_lb1, is_lb1] = ee_validate_base_url("http://127.0.0.1:18080/v1beta/models", %t);
+[eu_lb_bad1, ok_lb_bad1] = ee_validate_base_url("http://127.0.0.1:80.evil.invalid/v1beta/models", %t);
+[eu_lb_bad2, ok_lb_bad2] = ee_validate_base_url("http://localhost:99999/v1beta/models", %t);
+[eu_lb_bad3, ok_lb_bad3] = ee_validate_base_url("http://127.0.0.1:0/v1beta/models", %t);
+tmp_ai_lb = TMPDIR + filesep() + "test_ee_lb_cfg.json";
+mputl("{""provider"":""gemini"",""api_key"":""AI_TEST_LB_KEY_123"",""base_url"":""http://127.0.0.1:18080/v1beta/models"",""allow_loopback_base_url"":true}", tmp_ai_lb);
+cfg_ai_lb = ee_load_config(tmp_ai_lb);
+mdelete(tmp_ai_lb);
+[l_ailb, s_ailb, m_ailb] = ee_generate_ai_explanation(snap_adv, cfg_ai_lb);
+assert_true(ok_lb1 & is_lb1 & ~ok_lb_bad1 & ~ok_lb_bad2 & ~ok_lb_bad3 & ..
+            ~cfg_ai_lb.allow_loopback_base_url & m_ailb == "FALLBACK_TO_OFFLINE" & hp_calls == 0, ..
+            "14h. Gemini loopback requires explicit test flag, rejects malformed ports, and ignores JSON allow_loopback_base_url:true");
+
+// Invalid model path traversal/slash rejected before transport (both with and without '..')
+cfg_badm = cfg_adv; cfg_badm.model = "gemini-1.5-flash/../../evil";
+[l_bm, s_bm, m_bm] = ee_generate_ai_explanation(snap_adv, cfg_badm);
+cfg_slash = cfg_adv; cfg_slash.model = "models/gemini-3.5-flash-lite";
+[l_bs, s_bs, m_bs] = ee_generate_ai_explanation(snap_adv, cfg_slash);
+assert_true(m_bm == "FALLBACK_TO_OFFLINE" & m_bs == "FALLBACK_TO_OFFLINE" & hp_calls == 0, ..
+            "14i. Rejects slash/traversal characters in Gemini model name (including slash without ..) before transport");
 
 // Restore original explanation_engine.sce and builtin host/http_post
 clear http_post host;

@@ -1213,6 +1213,87 @@ csv_blob = strcat(csv_lines, " ");
 check(strindex(csv_blob, "Theil_U,") <> [], "export_results_csv: includes Theil_U column");
 check(strindex(csv_blob, "Theil_U2_vs_Naive,") <> [], "export_results_csv: includes Theil_U2_vs_Naive column");
 
+// 21f. CSV prediction-interval schema & value accuracy across all 5 models (no duplicate/conflicting rows)
+check(strindex(csv_blob, "WalkForward_RMSE_Ridge,") <> [], "build_report_struct: always includes Ridge in 5-model comparison");
+pi_models = ["LR", "AR", "RIDGE"];
+band_models = ["ES", "NAIVE"];
+for pm_k = [pi_models, band_models]
+    rp_k = build_report_struct("PI CSV Test", real_data, cfg, pm_k, %f);
+    p_csv_k = TMP + "pi_schema_" + pm_k + ".csv";
+    export_results_csv(p_csv_k, rp_k);
+    cl_k = mgetl(p_csv_k);
+    has_itv = %f; n_pi_lo = 0; n_pi_hi = 0; n_rb_lo = 0; n_rb_hi = 0;
+    lo_line = ""; hi_line = "";
+    for ci_k = 1:size(cl_k, 1)
+        ln_k = cl_k(ci_k);
+        if strindex(ln_k, "Interval_Type,") == 1 then has_itv = %t; end
+        if strindex(ln_k, "Prediction_Interval_95_Low,") == 1 then n_pi_lo = n_pi_lo + 1; lo_line = ln_k; end
+        if strindex(ln_k, "Prediction_Interval_95_High,") == 1 then n_pi_hi = n_pi_hi + 1; hi_line = ln_k; end
+        if strindex(ln_k, "Rough_Band_Low_NOT_a_true_prediction_interval,") == 1 then n_rb_lo = n_rb_lo + 1; lo_line = ln_k; end
+        if strindex(ln_k, "Rough_Band_High_NOT_a_true_prediction_interval,") == 1 then n_rb_hi = n_rb_hi + 1; hi_line = ln_k; end
+    end
+    if or(pm_k == pi_models) then
+        check(has_itv & n_pi_lo == 1 & n_pi_hi == 1 & n_rb_lo == 0 & n_rb_hi == 0, ..
+              "export_results_csv (" + pm_k + "): emits exact 95% PI rows only (zero duplicate Rough_Band rows)");
+        lo_val = strtod(part(lo_line, 28:length(lo_line)));
+        hi_val = strtod(part(hi_line, 29:length(hi_line)));
+        check(abs(lo_val - rp_k.analysis.ci_lo) < 1e-4 & abs(hi_val - rp_k.analysis.ci_hi) < 1e-4, ..
+              "export_results_csv (" + pm_k + "): PI CSV values match computed r.ci_lo / r.ci_hi");
+    else
+        check(has_itv & n_pi_lo == 0 & n_pi_hi == 0 & n_rb_lo == 1 & n_rb_hi == 1, ..
+              "export_results_csv (" + pm_k + "): emits Rough_Band rows only (never mislabeled as true 95% PI)");
+        lo_val = strtod(part(lo_line, 47:length(lo_line)));
+        hi_val = strtod(part(hi_line, 48:length(hi_line)));
+        check(abs(lo_val - rp_k.analysis.ci_lo) < 1e-4 & abs(hi_val - rp_k.analysis.ci_hi) < 1e-4, ..
+              "export_results_csv (" + pm_k + "): Rough_Band CSV values match computed r.ci_lo / r.ci_hi");
+    end
+end
+
+// 21g. Text fields holding commas or quotes stay in one CSV column
+rp_q = build_report_struct("My ""own"" file, v2 (NASDAQ, test)", real_data, cfg, "ES", %f);
+p_csv_q = TMP + "quoting.csv"; export_results_csv(p_csv_q, rp_q); cl_q = mgetl(p_csv_q);
+check(or(cl_q == "Dataset,""My """"own"""" file, v2 (NASDAQ, test)""") & or(cl_q == "Model,""" + rp_q.analysis.name + """"), ..
+      "export_results_csv: dataset and model names with commas are quoted");
+check(csv_text("plain") == "plain", "csv_text: plain text is left unquoted");
+check(interval_label("ES") == "approx. band" & interval_label("NAIVE") == "approx. band" & interval_label("RIDGE") == "95% PI", ..
+      "interval_label: only LR/AR/Ridge are called a 95% PI");
+
+// 21h. Naive not ranked first overall, but the best model still loses to it on RMSE
+rp_h = build_report_struct("Skill", real_data, cfg, "LR", %t); cmp_h = rp_h.cmp;
+cmp_h.rank.naive_rank_pos = 2; b_h = cmp_h.rank.best_idx;
+cmp_h.M(1, 1) = 2; cmp_h.M(b_h, 1) = 2.1;
+txt_h = strcat(format_analytical_interpretation(cmp_h, rp_h.analysis, rp_h.dq, []), " ");
+check(strindex(txt_h, "outperformed the naive") == [] & strindex(txt_h, "did NOT beat the naive baseline on test RMSE") <> [], ..
+      "interpretation: higher RMSE than naive is never reported as outperforming");
+cmp_h.M(b_h, 1) = 1.9;
+txt_h = strcat(format_analytical_interpretation(cmp_h, rp_h.analysis, rp_h.dq, []), " ");
+check(strindex(txt_h, "outperformed the naive baseline on test RMSE by +5.00%") <> [], "interpretation: lower RMSE is reported as outperforming");
+
+// 21i. Ridge effective degrees of freedom, leverage term, and prediction interval match exact analytical formula
+feat_ri = build_ridge_features(real_data);
+ri_m = fit_ridge_regression(feat_ri, 0.8, 1.0);
+n_ri = ri_m.split_idx;
+p_ri = size(feat_ri.X_raw, 2);
+X_ri_raw = feat_ri.X_raw(1:n_ri, :);
+mu_ri = mean(X_ri_raw, "r"); sd_ri = stdev(X_ri_raw, "r"); sd_ri(sd_ri == 0) = 1;
+X_ri_tr = (X_ri_raw - repmat(mu_ri, n_ri, 1)) ./ repmat(sd_ri, n_ri, 1);
+y_ri_tr = feat_ri.y(1:n_ri);
+X_ri_aug = [ones(n_ri, 1), X_ri_tr];
+P_ri = diag([0; ones(p_ri, 1)]);
+H_ri = X_ri_aug * inv(X_ri_aug' * X_ri_aug + 1.0 * P_ri) * X_ri_aug';
+df_ri_exp = n_ri - (2 * trace(H_ri) - trace(H_ri * H_ri));
+s_ri_exp = sqrt(sum((y_ri_tr - X_ri_aug * ri_m.beta).^2) / df_ri_exp);
+xstar_ri = [1, (ri_m.latest_raw - ri_m.mu) ./ ri_m.sigma];
+h_ri_exp = xstar_ri * inv(X_ri_aug' * X_ri_aug + 1.0 * P_ri) * (X_ri_aug' * X_ri_aug) * inv(X_ri_aug' * X_ri_aug + 1.0 * P_ri) * xstar_ri';
+t_ri_exp = student_t_crit(df_ri_exp, 0.05);
+half_ri_exp = t_ri_exp * s_ri_exp * sqrt(1 + h_ri_exp);
+[np_ri, lo_ri, hi_ri] = predict_next_ridge(ri_m);
+half_ri_got = (hi_ri - lo_ri) / 2;
+check(abs(ri_m.df - df_ri_exp) < 1e-8 & df_ri_exp > (n_ri - (p_ri + 1)) + 1e-3, ..
+      "ridge: effective df matches n - 2tr(H) + tr(H^2) and differs from OLS df");
+check(h_ri_exp > 1e-4 & abs(half_ri_got - half_ri_exp) < 1e-8 & abs(half_ri_got - t_ri_exp * s_ri_exp) > 1e-5, ..
+      "ridge: 95% PI half-width includes exact ridge leverage term and differs from h=0");
+
 // ---------------------------------------------------------------------------
 // Test 22: Stability & Data-Integrity Regressions (Audit Sprint)
 // ---------------------------------------------------------------------------

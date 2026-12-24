@@ -103,13 +103,14 @@ function cfg = ee_default_config()
     cfg = struct();
     cfg.provider = "gemini";
     cfg.api_key = "";
-    cfg.model = "gemini-1.5-flash";
+    cfg.model = "gemini-3.5-flash-lite";
     cfg.timeout_seconds = 15;
     cfg.temperature = 0.2;
     cfg.max_output_tokens = 1000;
     cfg.fallback_to_offline = %t;
     cfg.attribution = "Natural language explanation powered by Google Gemini API";
     cfg.base_url = "https://generativelanguage.googleapis.com/v1beta/models";
+    cfg.allow_loopback_base_url = %f;
     cfg.mock_response_file = "";
 endfunction
 
@@ -181,6 +182,19 @@ function cfg = ee_load_config(custom_path)
 endfunction
 
 
+function out = ee_mask_ci(msg, needle)
+    // Case-insensitive masking in one pass. It must not rescan its own output:
+    // the mask can contain the key text (e.g. a key set to "API_KEY").
+    out = ""; cursor = 1;
+    for p0 = strindex(convstr(msg, "l"), convstr(needle, "l"))
+        if p0 < cursor then continue; end
+        out = out + part(msg, cursor:p0-1) + "***MASKED_API_KEY***";
+        cursor = p0 + length(needle);
+    end
+    out = out + part(msg, cursor:length(msg));
+endfunction
+
+
 function clean_msg = ee_sanitize_error(err_raw, api_key)
     // Sanitizes error messages by masking API keys, header tokens, and secrets
     // before displaying in GUI controls, logs, or exported reports.
@@ -203,11 +217,42 @@ function clean_msg = ee_sanitize_error(err_raw, api_key)
         // In case regex throws
     end
 
-    // Strip raw key string if provided and nontrivial
+    // Strip raw key string & common encodings if provided and nontrivial.
+    // Reuse mda_sanitize_error when available for full Base64/alignment coverage.
     if argn(2) >= 2 & typeof(api_key) == "string" & size(api_key, "*") == 1 then
         key_trimmed = stripblanks(api_key);
-        if length(key_trimmed) >= 4 & key_trimmed <> "demo" then
+        if length(key_trimmed) >= 4 & convstr(key_trimmed, "l") <> "demo" then
+            if isdef("mda_sanitize_error") then
+                try
+                    clean_msg = mda_sanitize_error(clean_msg, key_trimmed);
+                catch
+                    // Fall through to local masking
+                end
+            end
             clean_msg = strsubst(clean_msg, key_trimmed, "***MASKED_API_KEY***");
+            // Case-insensitive match for length >= 6
+            klen = length(key_trimmed);
+            if klen >= 6 then
+                clean_msg = ee_mask_ci(clean_msg, key_trimmed);
+            end
+            // JSON-escaped slash representation
+            if strindex(key_trimmed, "/") <> [] then
+                clean_msg = strsubst(clean_msg, strsubst(key_trimmed, "/", "\/"), "***MASKED_API_KEY***");
+            end
+            // Common percent-encoded punctuation in keys
+            enc_key = strsubst(strsubst(strsubst(strsubst(strsubst(key_trimmed, "%", "%25"), "+", "%2B"), "/", "%2F"), "=", "%3D"), "-", "%2D");
+            if enc_key <> key_trimmed then
+                clean_msg = strsubst(clean_msg, enc_key, "***MASKED_API_KEY***");
+                clean_msg = strsubst(clean_msg, convstr(enc_key, "l"), "***MASKED_API_KEY***");
+            end
+            // Truncated prefixes and suffixes >= 8 chars (when mda_sanitize_error isn't loaded)
+            if ~isdef("mda_sanitize_error") & klen >= 8 then
+                for flen = min(klen - 1, 64):-1:8
+                    for frag = [part(key_trimmed, 1:flen), part(key_trimmed, klen-flen+1:klen)]
+                        clean_msg = ee_mask_ci(clean_msg, frag);
+                    end
+                end
+            end
         end
     end
 endfunction
@@ -430,8 +475,18 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         snap.cmp_wf_rmses = wf_rmse_vec;
         snap.cmp_signals = sigs;
 
-        // Disagreement calculations across candidate models (ignoring Naive baseline if desired, or all)
-        valid_f = f_vec(~isnan(f_vec));
+        // Disagreement calculations across candidate forecasting models (excluding Naive baseline)
+        is_stat = ~isnan(f_vec);
+        for i = 1:snap.n_models
+            r_it = cmp_res.results(i);
+            if isfield(r_it, "model_type") && convstr(stripblanks(string(r_it.model_type)), "u") == "NAIVE" then
+                is_stat(i) = %f;
+            end
+        end
+        valid_f = f_vec(is_stat);
+        if size(valid_f, "*") == 0 then
+            valid_f = f_vec(~isnan(f_vec));
+        end
         if size(valid_f, "*") >= 2 then
             snap.min_forecast = min(valid_f);
             snap.max_forecast = max(valid_f);
@@ -619,9 +674,16 @@ function lines = ee_generate_offline_explanation(snap)
         "  Point Forecast:   " + ee_fmt_num(snap.active_next_price, 2) + " " + snap.currency + " (" + ee_fmt_pct(snap.active_pct_change, 2) + " predicted change)"; ..
         "  Trading Signal:   " + snap.active_signal + " (Thresholds: BUY >= +" + ee_fmt_num(snap.buy_threshold, 2) + "%, SELL <= " + ee_fmt_num(snap.sell_threshold, 2) + "%)"];
 
+    // ES and Naive carry only a residual band, never a true prediction interval.
+    is_rough_band = or(snap.active_model_type == ["ES", "NAIVE"]);
+    if is_rough_band then
+        band_lbl = "  Approx. Band:     "; band_noun = "approximate band";
+    else
+        band_lbl = "  95% Forecast Band:"; band_noun = "95% interval";
+    end
     if snap.has_valid_ci then
         lines = [lines; ..
-            "  95% Forecast Band:[" + ee_fmt_num(snap.active_ci_lo, 2) + " - " + ee_fmt_num(snap.active_ci_hi, 2) + "] " + snap.currency + ..
+            band_lbl + "[" + ee_fmt_num(snap.active_ci_lo, 2) + " - " + ee_fmt_num(snap.active_ci_hi, 2) + "] " + snap.currency + ..
             " (Bandwidth: " + ee_fmt_num(snap.active_ci_width, 2) + " " + snap.currency + " / " + ee_fmt_pct(snap.active_ci_width_pct, 1) + ")"];
     else
         lines = [lines; ..
@@ -637,7 +699,7 @@ function lines = ee_generate_offline_explanation(snap)
     elseif snap.active_pct_change > 0 then
         lines = [lines; ..
             "  Interpretation:   Model identifies positive forward momentum of " + ee_fmt_pct(snap.active_pct_change, 2) + "."; ..
-            "                    Confidence is bounded by the 95% interval width."];
+            "                    Confidence is bounded by the " + band_noun + " width."];
     else
         lines = [lines; ..
             "  Interpretation:   Model projects downward price adjustment of " + ee_fmt_pct(snap.active_pct_change, 2) + "."; ..
@@ -747,16 +809,27 @@ function lines = ee_generate_offline_explanation(snap)
             lo_pct = ee_fmt_pct((snap.active_ci_lo - snap.last_close) / snap.last_close * 100.0, 2);
             hi_pct = ee_fmt_pct((snap.active_ci_hi - snap.last_close) / snap.last_close * 100.0, 2);
         end
+        if is_rough_band then
+            cov_line = "  Interval Coverage:  Not calibrated. Approximate residual band (+/-1.96 s_e).";
+            cal_lines = [
+                "  Calibration Context:This is NOT a true prediction interval. It uses residual"; ..
+                "                      standard error only and ignores parameter estimation uncertainty,"; ..
+                "                      so no 95% coverage is claimed."];
+        else
+            cov_line = "  Interval Coverage:  95% nominal confidence level.";
+            cal_lines = [
+                "  Calibration Context:The interval represents parameter estimation uncertainty combined"; ..
+                "                      with residual standard error. Under Gaussian assumptions, 95 out of"; ..
+                "                      100 tomorrow closes fall within this envelope. High interval width"; ..
+                "                      implies elevated market volatility or weak feature correlation."];
+        end
         lines = [lines; ..
-            "  Interval Coverage:  95% nominal confidence level."; ..
+            cov_line; ..
             "  Lower Bound:        " + ee_fmt_num(snap.active_ci_lo, 2) + " " + snap.currency + " (" + lo_pct + ")"; ..
             "  Upper Bound:        " + ee_fmt_num(snap.active_ci_hi, 2) + " " + snap.currency + " (" + hi_pct + ")"; ..
             "  Total Uncertainty:  " + ee_fmt_num(snap.active_ci_width, 2) + " " + snap.currency + " (" + ee_fmt_num(snap.active_ci_width_pct, 1) + "% of current price)"; ..
             ""; ..
-            "  Calibration Context:The interval represents parameter estimation uncertainty combined"; ..
-            "                      with residual standard error. Under Gaussian assumptions, 95 out of"; ..
-            "                      100 tomorrow closes fall within this envelope. High interval width"; ..
-            "                      implies elevated market volatility or weak feature correlation."];
+            cal_lines];
     else
         lines = [lines; ..
             "  Interval Status:    Valid prediction interval cannot be calibrated."; ..
@@ -837,6 +910,11 @@ endfunction
 function prompt = ee_build_grounding_prompt(snap)
     // Converts the quantitative snapshot into an evidence-grounded prompt
     // that forbids hallucination and constrains the LLM to supplied facts only.
+    if or(snap.active_model_type == ["ES", "NAIVE"]) then
+        band_prompt = "Active Model Approximate Residual Band (+/-1.96 s_e, NOT a 95% prediction interval)";
+    else
+        band_prompt = "Active Model 95% Band";
+    end
     p = [ ..
         "You are the StockVision quantitative explanation assistant. Explain the following computed statistical forecast snapshot."; ..
         "CRITICAL CONSTRAINTS & GROUNDING RULES:"; ..
@@ -860,7 +938,7 @@ function prompt = ee_build_grounding_prompt(snap)
         "Active Model: " + snap.active_model_name; ..
         "Active Model Forecast: " + ee_fmt_num(snap.active_next_price, 2) + " (" + ee_fmt_pct(snap.active_pct_change, 2) + ")"; ..
         "Active Model Signal: " + snap.active_signal; ..
-        "Active Model 95% Band: [" + ee_fmt_num(snap.active_ci_lo, 2) + " - " + ee_fmt_num(snap.active_ci_hi, 2) + "] (Valid: " + string(snap.has_valid_ci) + ")"; ..
+        band_prompt + ": [" + ee_fmt_num(snap.active_ci_lo, 2) + " - " + ee_fmt_num(snap.active_ci_hi, 2) + "] (Valid: " + string(snap.has_valid_ci) + ")"; ..
         "Active Model Test RMSE: " + ee_fmt_num(snap.test_rmse, 3); ..
         "Active Model Test MAE: " + ee_fmt_num(snap.test_mae, 3); ..
         "Active Model Theil U2 vs Naive: " + ee_fmt_num(snap.theil_u2_vs_naive, 4); ..
@@ -884,6 +962,164 @@ endfunction
 // ---------------------------------------------------------------------------
 // 6. Mode B: Optional AI-Generated Explanation (Google Gemini API)
 // ---------------------------------------------------------------------------
+
+function [base_u, ok_url, url_err, is_loopback] = ee_validate_base_url(raw_url, allow_loopback)
+    // Validates Gemini AI provider base URL before constructing endpoints or sending x-goog-api-key headers:
+    // - Production requests strictly require HTTPS https://generativelanguage.googleapis.com (default or :443)
+    //   with an explicit /v1beta/models or /v1/models path (no query, fragment, userinfo, backslash, control, or non-ASCII chars).
+    // - Loopback (127.0.0.1 / localhost with numeric port 1..65535) is rejected unless allow_loopback == %t.
+    base_u = "";
+    ok_url = %f;
+    url_err = "";
+    is_loopback = %f;
+
+    allow_lb = %f;
+    if argn(2) >= 2 & typeof(allow_loopback) == "boolean" & size(allow_loopback, "*") == 1 then
+        allow_lb = allow_loopback;
+    end
+
+    if typeof(raw_url) <> "string" | size(raw_url, "*") <> 1 then
+        url_err = "Invalid AI provider base URL (expected scalar string).";
+        return;
+    end
+    if raw_url == "" then
+        url_err = "Invalid AI provider base URL (empty).";
+        return;
+    end
+
+    raw_codes = asciimat(raw_url);
+    if or(raw_codes <= 32 | raw_codes >= 127) | ..
+       strindex(raw_url, "?") <> [] | strindex(raw_url, "#") <> [] | ..
+       strindex(raw_url, "@") <> [] | strindex(raw_url, "\") <> [] | ..
+       strindex(raw_url, ";") <> [] | strindex(raw_url, """") <> [] | strindex(raw_url, "''") <> [] | ..
+       strindex(raw_url, "..") <> [] then
+        url_err = "Invalid characters in AI provider base URL.";
+        return;
+    end
+
+    u_trim = raw_url;
+    while length(u_trim) > 0 & part(u_trim, length(u_trim)) == "/"
+        u_trim = part(u_trim, 1:length(u_trim)-1);
+    end
+
+    ul = convstr(u_trim, "l");
+    scheme_l = "";
+    rest = "";
+    is_https = %f;
+    if length(ul) > 8 & part(ul, 1:8) == "https://" then
+        is_https = %t;
+        scheme_l = "https";
+        rest = part(ul, 9:length(ul));
+        orig_rest = part(u_trim, 9:length(u_trim));
+    elseif length(ul) > 7 & part(ul, 1:7) == "http://" then
+        scheme_l = "http";
+        rest = part(ul, 8:length(ul));
+        orig_rest = part(u_trim, 8:length(u_trim));
+    else
+        url_err = "Invalid AI provider base URL scheme (HTTPS required).";
+        return;
+    end
+
+    slash_pos = strindex(rest, "/");
+    if isempty(slash_pos) then
+        authority = rest;
+        path_part = "";
+        orig_path = "";
+    else
+        authority = part(rest, 1:slash_pos(1)-1);
+        path_part = part(rest, slash_pos(1):length(rest));
+        orig_path = part(orig_rest, slash_pos(1):length(orig_rest));
+    end
+    if authority == "" then
+        url_err = "Invalid AI provider base URL (missing hostname).";
+        return;
+    end
+
+    // Explicit host and integer port parsing
+    colon_pos = strindex(authority, ":");
+    host_l = authority;
+    port_str = "";
+    port_num = -1;
+    if ~isempty(colon_pos) then
+        if size(colon_pos, "*") > 1 then
+            url_err = "Invalid port syntax in AI provider base URL.";
+            return;
+        end
+        host_l = part(authority, 1:colon_pos(1)-1);
+        port_str = part(authority, colon_pos(1)+1:length(authority));
+        if port_str == "" | length(port_str) > 5 then
+            url_err = "Invalid port in AI provider base URL (expected digits 1-65535).";
+            return;
+        end
+        pcodes = asciimat(port_str);
+        if or(pcodes < 48 | pcodes > 57) then
+            url_err = "Malformed non-numeric port in AI provider base URL.";
+            return;
+        end
+        port_num = strtod(port_str);
+        if isnan(port_num) | isinf(port_num) | port_num < 1 | port_num > 65535 then
+            url_err = "Out-of-range port in AI provider base URL (expected 1-65535).";
+            return;
+        end
+    end
+
+    // Strict ASCII hostname validation
+    if host_l == "" | part(host_l, 1) == "." | part(host_l, length(host_l)) == "." then
+        url_err = "Invalid hostname syntax in AI provider base URL.";
+        return;
+    end
+    hcodes = asciimat(host_l);
+    for hi = 1:size(hcodes, "*")
+        c = hcodes(hi);
+        if ~((c >= 97 & c <= 122) | (c >= 48 & c <= 57) | c == 45 | c == 46) then
+            url_err = "Invalid character in AI provider base URL hostname.";
+            return;
+        end
+    end
+
+    // Production allowlist: exact HTTPS generativelanguage.googleapis.com with API models path
+    if host_l == "generativelanguage.googleapis.com" then
+        if ~is_https then
+            url_err = "Insecure http:// scheme is prohibited for AI provider base URL (HTTPS required).";
+            return;
+        end
+        if port_str <> "" & port_num <> 443 then
+            url_err = "Disallowed custom port for Gemini AI provider base URL (expected default HTTPS port).";
+            return;
+        end
+        if path_part <> "/v1beta/models" & path_part <> "/v1/models" then
+            url_err = "Unexpected path in AI provider base URL (expected /v1beta/models or /v1/models).";
+            return;
+        end
+        base_u = "https://generativelanguage.googleapis.com" + path_part;
+        ok_url = %t;
+        is_loopback = %f;
+        return;
+    end
+
+    // Explicit test-only loopback opt-in
+    if host_l == "127.0.0.1" | host_l == "localhost" then
+        is_loopback = %t;
+        if ~allow_lb then
+            url_err = "Loopback AI provider base URL is disabled by default (requires explicit allow_loopback_base_url=%t test flag).";
+            return;
+        end
+        if port_str <> "" then
+            base_u = scheme_l + "://" + host_l + ":" + string(round(port_num)) + orig_path;
+        else
+            base_u = scheme_l + "://" + host_l + orig_path;
+        end
+        ok_url = %t;
+        return;
+    end
+
+    if ~is_https then
+        url_err = "Insecure http:// scheme is prohibited for remote AI provider base URL (HTTPS required).";
+    else
+        url_err = "Disallowed AI provider base URL host (expected https://generativelanguage.googleapis.com).";
+    end
+endfunction
+
 
 function [resp_val, http_code] = ee_http_post_json(endpoint_url, headers_vec, json_payload, timeout_sec)
     // Executes in-process HTTPS/HTTP POST via Scilab's native libcurl gateway.
@@ -962,23 +1198,27 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
     base_u = "";
     model_u = "";
     if valid_cfg then
-        if typeof(cfg.base_url) <> "string" | size(cfg.base_url, "*") <> 1 | typeof(cfg.model) <> "string" | size(cfg.model, "*") <> 1 then
-            fail_reason = "Invalid AI provider URL or model configuration";
+        allow_lb_ee = %f;
+        if isfield(cfg, "allow_loopback_base_url") & typeof(cfg.allow_loopback_base_url) == "boolean" & size(cfg.allow_loopback_base_url, "*") == 1 then
+            allow_lb_ee = cfg.allow_loopback_base_url;
+        end
+        [base_u, ok_ee_url, ee_url_err, ee_is_lb] = ee_validate_base_url(cfg.base_url, allow_lb_ee);
+        if ~ok_ee_url then
+            fail_reason = ee_url_err;
+            valid_cfg = %f;
+        elseif typeof(cfg.model) <> "string" | size(cfg.model, "*") <> 1 then
+            fail_reason = "Invalid AI provider model configuration";
             valid_cfg = %f;
         else
-            base_u = stripblanks(cfg.base_url);
             model_u = stripblanks(cfg.model);
-            while length(base_u) > 0 & part(base_u, length(base_u)) == "/"
-                base_u = part(base_u, 1:length(base_u)-1);
-            end
-            bu_l = convstr(base_u, "l");
-            if base_u == "" | model_u == "" | (part(bu_l, 1:8) <> "https://" & part(bu_l, 1:7) <> "http://") then
+            if model_u == "" then
                 fail_reason = "Invalid AI provider base URL or model name";
                 valid_cfg = %f;
             else
-                u_codes = [ascii(base_u), ascii(model_u)];
-                if or(u_codes <= 32) | or(u_codes == 127) | strindex(base_u + model_u, "?") <> [] | strindex(base_u + model_u, "#") <> [] | strindex(model_u, "..") <> [] then
-                    fail_reason = "Invalid characters in AI endpoint configuration";
+                m_codes = asciimat(model_u);
+                if or(m_codes <= 32 | m_codes >= 127) | strindex(model_u, "?") <> [] | strindex(model_u, "#") <> [] | ..
+                   strindex(model_u, "@") <> [] | strindex(model_u, "\") <> [] | strindex(model_u, "..") <> [] | strindex(model_u, "/") <> [] then
+                    fail_reason = "Invalid characters in AI model configuration";
                     valid_cfg = %f;
                 end
             end
@@ -1058,6 +1298,8 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
                     fail_reason = "HTTP 400 Bad Request (Malformed parameters or schema)";
                 elseif http_code == "401" | http_code == "403" then
                     fail_reason = "HTTP " + http_code + " Forbidden (Invalid or unauthorized API key)";
+                elseif http_code == "404" then
+                    fail_reason = "HTTP 404 Model Not Found (AI model [" + model_u + "] is unavailable or retired; update model in config/ai_config.json)";
                 elseif http_code == "429" then
                     fail_reason = "HTTP 429 Rate Limit Exceeded (Google Gemini free tier quota reached)";
                 elseif http_code == "500" | http_code == "503" then
@@ -1074,9 +1316,13 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
         end
     end
 
-    // 4. On Success: Format and Return
+    // 4. On Success: Sanitize (never echo leaked keys/headers), Format and Return
     if ai_success then
-        text_lines = strsplit(strsubst(resp_text, ascii(13), ""), ascii(10));
+        raw_lines = strsplit(strsubst(resp_text, ascii(13), ""), ascii(10));
+        text_lines = [];
+        for li = 1:size(raw_lines, "*")
+            text_lines = [text_lines; ee_sanitize_error(raw_lines(li), api_key_str)];
+        end
         lines = [ ..
             "================================================================================"; ..
             "  STOCKVISION FORECAST INTELLIGENCE & EXPLANATION BRIEFING"; ..

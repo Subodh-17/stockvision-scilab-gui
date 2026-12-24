@@ -49,17 +49,17 @@ The classification **`READY WITH LIMITATIONS`** is assigned based on verified th
   - Existing Git history preserved intact; no rebasing or history rewrite.
 
 ### 2.2 Production-Hardening Amendments Applied During Audit
-1. **[01_Source_Code/scilab_gui_app/market_data_adapter.sce](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/market_data_adapter.sce):**
+1. **[01_Source_Code/scilab_gui_app/market_data_adapter.sce](01_Source_Code/scilab_gui_app/market_data_adapter.sce):**
    - Implemented `mda_sanitize_error(err_raw, api_key)` to intercept and mask API keys from curl errors, HTTP query strings, or exception traces before reporting to the user or status bar.
    - Enhanced local cache write (`mda_write_cache`) to embed `_cache_meta` containing `retrieved_at` (original provider fetch timestamp), `retrieved_sec`, `symbol`, and `exchange`.
    - Enhanced local cache read (`mda_read_cache`) to preserve `_cache_meta`, or derive it from filesystem modification time if legacy or missing.
    - Updated `mda_parse_timeseries_response` to track both `data.retrieval_time` (when data was acquired from Twelve Data) and `data.cache_access_time` (when cached data was loaded into runtime memory).
-2. **[01_Source_Code/scilab_gui_app/model_engine.sce](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce):**
+2. **[01_Source_Code/scilab_gui_app/model_engine.sce](01_Source_Code/scilab_gui_app/model_engine.sce):**
    - Extended `data_quality_summary(data, split_ratio)` to propagate `dq.cache_access_time`.
    - Updated `format_data_quality(dq, label)` to output `"Loaded from cache: <timestamp>"` alongside original `"Retrieval Time: <timestamp>"`.
-3. **[01_Source_Code/scilab_gui_app/gui_app.sce](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/gui_app.sce):**
+3. **[01_Source_Code/scilab_gui_app/gui_app.sce](01_Source_Code/scilab_gui_app/gui_app.sce):**
    - Wrapped market data fetch catch blocks with `mda_sanitize_error(lasterror())` before updating the status bar or popping up modal error dialogs.
-4. **[01_Source_Code/scilab_gui_app/test_market_data_adapter.sce](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_market_data_adapter.sce):**
+4. **[01_Source_Code/scilab_gui_app/test_market_data_adapter.sce](01_Source_Code/scilab_gui_app/test_market_data_adapter.sce):**
    - Added automated assertions verifying API key masking in error messages.
    - Added automated assertions verifying cache hit provenance (`retrieval_time` vs `cache_access_time`).
    - Added automated assertions verifying that corrupt cache files are safely rejected without throwing unhandled exceptions.
@@ -151,9 +151,9 @@ All test suites were executed directly using the installed Scilab 2026.1.0 CLI b
 
 | Test Suite Script | Focus Area | Checks | Failures | Exit Code | Runtime |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| [`test_model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_model_engine.sce) | Core statistical models (LR, AR, ES, Naive), data loading, metrics, walk-forward, backtesting, intervals, Theil U, exports | 311 | 0 | 0 | ~10s |
-| [`test_market_data_adapter.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_market_data_adapter.sce) | Config loading, mock parsing, US/Indian schemas, chronological order, rate limits, auth errors, local cache TTL, cache provenance, model engine interop | 70 | 0 | 0 | ~5s |
-| [`test_gui_workflow.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/test_gui_workflow.sce) | GUI callbacks, single-window invariant, model switching, slider updates, market data fetch, info tabs, exports, resets | 56 | 0 | 0 | ~15s |
+| [`test_model_engine.sce`](01_Source_Code/scilab_gui_app/test_model_engine.sce) | Core statistical models (LR, AR, ES, Naive), data loading, metrics, walk-forward, backtesting, intervals, Theil U, exports | 311 | 0 | 0 | ~10s |
+| [`test_market_data_adapter.sce`](01_Source_Code/scilab_gui_app/test_market_data_adapter.sce) | Config loading, mock parsing, US/Indian schemas, chronological order, rate limits, auth errors, local cache TTL, cache provenance, model engine interop | 70 | 0 | 0 | ~5s |
+| [`test_gui_workflow.sce`](01_Source_Code/scilab_gui_app/test_gui_workflow.sce) | GUI callbacks, single-window invariant, model switching, slider updates, market data fetch, info tabs, exports, resets | 56 | 0 | 0 | ~15s |
 | **Combined Verification Suite** | **Full Regression & Integration Suite** | **437** | **0** | **0** | **~30s** |
 
 ### 5.2 Verification Log Excerpt

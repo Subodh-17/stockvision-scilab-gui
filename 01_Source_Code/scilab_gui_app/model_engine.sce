@@ -699,8 +699,9 @@ endfunction
 
 
 function [next_price, ci_low, ci_high] = predict_next_lr(model)
-    // Tomorrow's close from today's own feature row, with an exact 95% OLS
-    // prediction interval incorporating residual standard error and observation leverage.
+    // Tomorrow's close from today's own feature row, with an approximate 95% OLS
+    // prediction interval (exact only under Gaussian errors with fixed predictors)
+    // incorporating residual standard error and observation leverage.
     latest_scaled = (model.latest_raw - model.mu) ./ model.sigma;
     latest_aug = [1, latest_scaled];
     next_price = latest_aug * model.beta;
@@ -1154,8 +1155,8 @@ endfunction
 
 
 function [next_price, ci_low, ci_high] = predict_next_ridge(model)
-    // Tomorrow's close from today's feature row, with an exact 95% Ridge prediction interval
-    // incorporating residual standard error, regularization shrinkage, and observation leverage.
+    // Tomorrow's close from today's feature row, with an approximate 95% Ridge prediction interval
+    // (incorporating residual standard error, regularization shrinkage, and observation leverage).
     latest_scaled = (model.latest_raw - model.mu) ./ model.sigma;
     latest_aug = [1, latest_scaled];
     next_price = latest_aug * model.beta;
@@ -2299,7 +2300,13 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
     else
         if naive_rmse > 1e-12 then
             skill = (1 - best_rmse / naive_rmse) * 100;
-            lines = [lines; "   RESULT: " + best_m + " outperformed the naive baseline on test RMSE by " + fmt_signed_pct(skill, 2) + "."];
+            if skill > 0 then
+                lines = [lines; "   RESULT: " + best_m + " outperformed the naive baseline on test RMSE by " + fmt_signed_pct(skill, 2) + "."];
+            else
+                // Ranked above naive on the other metrics, yet not better on RMSE.
+                lines = [lines; "   RESULT: " + best_m + " did NOT beat the naive baseline on test RMSE (" + fmt_signed_pct(skill, 2) + ")."; ..
+                         "   It ranks above naive only on the combined metrics."];
+            end
         else
             lines = [lines; "   RESULT: " + best_m + " matched zero naive baseline error on flat test prices."];
         end
@@ -2312,8 +2319,11 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
     if isnan(best_dir) then
         lines = [lines; "   Directional accuracy: Not applicable (zero move variance)."];
     elseif best_dir > 55.0 then
-        lines = [lines; "   Directional accuracy: " + fmt_pct(best_dir, 1) + " (favorable, above 50% chance)."; ..
-                 "   Indicates non-trivial sign predictive capability on non-flat days."];
+        if n_test < 30 then
+            lines = [lines; "   Directional accuracy: " + fmt_pct(best_dir, 1) + " on only " + string(n_test) + " test days (small sample; not statistically conclusive)."];
+        else
+            lines = [lines; "   Directional accuracy: " + fmt_pct(best_dir, 1) + " on " + string(n_test) + " test days (above 50%; no formal significance test run)."];
+        end
     elseif best_dir >= 48.0 & best_dir <= 55.0 then
         lines = [lines; "   Directional accuracy: " + fmt_pct(best_dir, 1) + " (marginal, near 50% coin flip)."; ..
                  "   Sign predictions are statistically indistinguishable from random chance."];
@@ -2439,7 +2449,7 @@ function lines = model_info_text(model_type, ar_lookback, es_alpha, es_beta)
             "Mathematical advantages over OLS:"; ..
             "  - Regularization penalty eliminates multicollinearity breakdowns"; ..
             "  - Shrinks coefficient variance, stabilizing out-of-sample predictions"; ..
-            "  - Generates exact leverage-adjusted 95% prediction intervals using"; ..
+            "  - Generates approximate leverage-adjusted 95% prediction intervals using"; ..
             "    effective degrees of freedom: df_eff = n - Tr(2H - H*H'')"; " "; ..
             "Limitations:"; ..
             "  - Linear combination in feature space; does not capture jump diffusions"; ..
@@ -2458,6 +2468,21 @@ endfunction
 // ---------------------------------------------------------------------------
 // 8. Export (file writing only, no GUI)
 // ---------------------------------------------------------------------------
+function s = csv_text(v)
+    // Text -> one CSV field (RFC 4180: quoted only when it holds a comma, quote or newline).
+    s = safe_str(v);
+    if strindex(s, [",", """", ascii(10), ascii(13)]) <> [] then
+        s = """" + strsubst(s, """", """""") + """";
+    end
+endfunction
+
+
+function s = interval_label(model_type)
+    // Chart wording: ES and Naive carry a residual band, not a true prediction interval.
+    if or(model_type == ["ES", "NAIVE"]) then s = "approx. band"; else s = "95% PI"; end
+endfunction
+
+
 function s = safe_str(v)
     // Any value -> one-line string (multi-element input is joined with "; ").
     if type(v) == 10 & size(v, "*") <= 1 then
@@ -2601,10 +2626,10 @@ function export_results_csv(path, rep)
     L = append_line(L, "Application,StockVision V3");
     L = append_line(L, "Platform," + safe_str(getversion()));
     L = append_line(L, "Timestamp," + timestamp_string());
-    L = append_line(L, "Dataset," + safe_str(rep.dataset_label));
+    L = append_line(L, "Dataset," + csv_text(rep.dataset_label));
     L = append_line(L, "Date_First," + dq.date_first);
     L = append_line(L, "Date_Last," + dq.date_last);
-    L = append_line(L, "Model," + safe_str(r.name));
+    L = append_line(L, "Model," + csv_text(r.name));
     L = append_line(L, "Rows_Used," + safe_str(dq.rows));
     L = append_line(L, "Train_Pct," + safe_str(round(cfg.split_ratio*100)));
     L = append_line(L, "Test_Pct," + safe_str(round((1-cfg.split_ratio)*100)));
@@ -2627,10 +2652,23 @@ function export_results_csv(path, rep)
     L = append_line(L, "Naive_RMSE," + safe_str(rep.naive.metrics.rmse));
     L = append_line(L, "Current_Price," + safe_str(rep.signal.current_price));
     L = append_line(L, "Predicted_Next_Price," + safe_str(r.next_price));
-    L = append_line(L, "Prediction_Interval_95_Low," + safe_str(r.ci_lo));
-    L = append_line(L, "Prediction_Interval_95_High," + safe_str(r.ci_hi));
-    L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
-    L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
+    if r.model_type == "ES" then
+        L = append_line(L, "Interval_Type,Approximate Residual Band (+/-1.96 s_e; NOT a true prediction interval)");
+        L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
+        L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
+    elseif r.model_type == "NAIVE" then
+        L = append_line(L, "Interval_Type,Baseline Random-Walk Band (+/-1.96 s_e; NOT a true prediction interval)");
+        L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
+        L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
+    elseif r.model_type == "RIDGE" then
+        L = append_line(L, "Interval_Type,95% Prediction Interval (L2-regularized leverage-adjusted Student-t)");
+        L = append_line(L, "Prediction_Interval_95_Low," + safe_str(r.ci_lo));
+        L = append_line(L, "Prediction_Interval_95_High," + safe_str(r.ci_hi));
+    else
+        L = append_line(L, "Interval_Type,95% Prediction Interval (leverage-adjusted Student-t)");
+        L = append_line(L, "Prediction_Interval_95_Low," + safe_str(r.ci_lo));
+        L = append_line(L, "Prediction_Interval_95_High," + safe_str(r.ci_hi));
+    end
     L = append_line(L, "Predicted_Change_pct," + safe_str(rep.signal.pct_change));
     L = append_line(L, "Signal," + safe_str(rep.signal.action));
     L = append_line(L, "Buy_Threshold_pct," + safe_str(cfg.buy));
@@ -2751,14 +2789,16 @@ endfunction
 
 
 function rep = build_report_struct(label, data, cfg, model_key, with_backtest)
-    // Runs the whole pipeline headlessly (all models, walk-forward, optional
-    // backtest) and returns the struct the export functions consume.
+    // Runs the whole pipeline headlessly (all 5 models including Ridge, walk-forward,
+    // optional backtest) and returns the struct the export functions consume.
     dq = data_quality_summary(data, cfg.split_ratio);
-    include_ridge = (model_key == "RIDGE");
+    include_ridge = %t;
     cmp = compare_models(data, cfg.split_ratio, cfg.ar_lookback, cfg.es_alpha, cfg.es_beta, cfg.n_folds, include_ridge);
-    keys = ["LR", "AR", "ES"];
-    if include_ridge then keys = [keys, "RIDGE"]; end
-    r = cmp.results(find(keys == model_key) + 1);
+    k_idx = find(cmp.keys == model_key);
+    if isempty(k_idx) then
+        error("build_report_struct: unknown model key [" + string(model_key) + "].");
+    end
+    r = cmp.results(k_idx(1));
     sig = generate_signal(data.close($), r.next_price, cfg.buy, cfg.sell);
     sig.current_price = data.close($); sig.buy_thr = cfg.buy; sig.sell_thr = cfg.sell;
     bt = [];

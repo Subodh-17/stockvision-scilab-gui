@@ -317,13 +317,13 @@ function t = key_span(col, txt)
 endfunction
 
 
-function s = main_key_html(show_ma)
+function s = main_key_html(show_ma, model_type)
     // Colour key matching the plotted lines (HTML label above the chart).
     s = "<html>&nbsp;" + key_span("#64748b", "&#9472; Training close") + "&nbsp;&nbsp; " + ..
         key_span("#0f172a", "&#9472; Actual (test)") + "&nbsp;&nbsp; " + ..
         key_span("#dc2626", "- - Predicted");
     if show_ma then s = s + "&nbsp;&nbsp; " + key_span("#2563eb", "-.- 20-day MA"); end
-    s = s + "&nbsp;&nbsp; " + key_span("#d97706", "&#9670; Next forecast (95% PI)") + "&nbsp;&nbsp; " + ..
+    s = s + "&nbsp;&nbsp; " + key_span("#d97706", "&#9670; Next forecast (" + interval_label(model_type) + ")") + "&nbsp;&nbsp; " + ..
         key_span("#475569", "&#124; Train/test split") + "</html>";
 endfunction
 
@@ -367,7 +367,7 @@ function draw_main_chart()
     if isfield(r, "interval_low") & isfield(r, "interval_high") then
         plot([n + 1, n + 1], [r.interval_low, r.interval_high]);
         style_last([217 119 6], 2.5, 1);
-        labels = [labels, "95% PI"];
+        labels = [labels, interval_label(r.model_type)];
     end
     plot(n + 1, r.next_price, "d");
     e = gce(); e.children(1).mark_background = color(245, 158, 11);
@@ -377,7 +377,7 @@ function draw_main_chart()
     ax.data_bounds = [vis_lo, ylo; n + 4, yhi];
     ax.tight_limits = "on";
     set_date_ticks(ax, d.dates, vis_lo, n);
-    ax.margins = [0.08, 0.03, 0.04, 0.17];
+    ax.margins = [0.08, 0.03, 0.05, 0.28];
     ax.title.text = r.name + ": actual vs predicted (test window + equal training context)";
     ax.title.font_size = 3;
     ax.font_size = 2;
@@ -385,7 +385,7 @@ function draw_main_chart()
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
     ax.y_label.text = "Price (" + cur_unit + ")"; ax.x_label.text = "Date (yy-mm-dd)";
     ax.x_label.font_size = 2; ax.y_label.font_size = 2;
-    set(gui.key_main, "string", main_key_html(app_state.show_ma));
+    set(gui.key_main, "string", main_key_html(app_state.show_ma, r.model_type));
     set(gui.head_main, "string", "  PRICE & PREDICTION -- " + r.name);
 endfunction
 
@@ -406,7 +406,7 @@ function draw_comparison_chart()
     e = gce();
     e.children(2).background = color(43, 108, 176);    // first series: test window (steel blue)
     e.children(1).background = color(221, 107, 32);    // second series: walk-forward (warm amber)
-    ymax = max(max(vals) * 1.25, 1e-6);
+    ymax = max(max(vals) * 1.55, 1e-6);
     ax.data_bounds = [0.4, 0; nm + 0.6, ymax];
     ax.tight_limits = "on";
     ax.font_size = 2;
@@ -417,7 +417,7 @@ function draw_comparison_chart()
         xstring(i + 0.03, vals(i, 2) + ymax * 0.015, msprintf("%.2f", vals(i, 2)));
         t = gce(); t.font_size = 2;
     end
-    ax.margins = [0.12, 0.06, 0.04, 0.17];
+    ax.margins = [0.12, 0.06, 0.04, 0.19];
     ax.title.text = "RMSE by model (lower is better)"; ax.title.font_size = 3;
     lg = legend(["Test window", "Walk-forward mean"], "in_upper_left"); lg.font_size = 2;
     ax.y_label.text = "RMSE"; ax.x_label.text = "";
@@ -431,6 +431,7 @@ function draw_equity_chart()
     ax = gui.ax_eq;
     if ~has(app_state.bt) then
         clear_axes(ax, gui.ph_eq, "No backtest yet - click Run Backtest");
+        set(gui.key_eq, "string", "");
         return
     end
     bt = app_state.bt; r = app_state.analysis; d = app_state.data;
@@ -439,32 +440,36 @@ function draw_equity_chart()
     x = (1:n)';
     plot(x, bt.buyhold_value); style_last([100 116 139], 2, 1);
     plot(x, bt.strategy_value); style_last([16 149 74], 2.5, 1);
-    labels = ["Buy & hold", "StockVision strategy"];   // creation order
+    // Key goes above the plot: a legend inside it hides trades on some datasets.
+    key = "<html>&nbsp;" + key_span("#64748b", "&#9472; Buy &amp; hold") + "&nbsp;&nbsp; " + key_span("#10954a", "&#9472; Strategy");
     pos = bt.position; prev = [0; pos(1:$-1)];
     buys = find(pos == 1 & prev == 0); sells = find(pos == 0 & prev == 1);
     if ~isempty(buys) then
         plot(buys, bt.strategy_value(buys), "^");
         e = gce(); e.children(1).mark_background = color(34, 197, 94); e.children(1).mark_foreground = color(20, 83, 45);
-        e.children(1).mark_size = 8; labels = [labels, "BUY executed"];
+        e.children(1).mark_size = 8; key = key + "&nbsp;&nbsp; " + key_span("#16a34a", "&#9650; BUY");
     end
     if ~isempty(sells) then
         plot(sells, bt.strategy_value(sells), "v");
         e = gce(); e.children(1).mark_background = color(239, 68, 68); e.children(1).mark_foreground = color(127, 29, 29);
-        e.children(1).mark_size = 8; labels = [labels, "SELL executed"];
+        e.children(1).mark_size = 8; key = key + "&nbsp;&nbsp; " + key_span("#dc2626", "&#9660; SELL");
     end
     allv = [bt.strategy_value; bt.buyhold_value];
-    pad = 0.08 * (max(allv) - min(allv) + 1e-9);
-    ax.data_bounds = [1, min(allv) - pad; n, max(allv) + pad];
+    span = max(allv) - min(allv) + 1e-9;
+    ax.data_bounds = [1, min(allv) - 0.08 * span; n, max(allv) + 0.08 * span];
     ax.tight_limits = "on";
     ax.font_size = 2;
-    set_date_ticks(ax, d.dates(r.test_idx), 1, n);
-    ax.title.text = "Portfolio value on the test window (same period for both)"; ax.title.font_size = 3;
+    eq_idx = unique(round(linspace(1, n, 4)));
+    eq_idx = eq_idx(eq_idx >= 1 & eq_idx <= size(d.dates(r.test_idx), 1));
+    eq_dates = d.dates(r.test_idx);
+    ax.x_ticks = tlist(["ticks", "locations", "labels"], eq_idx(:), part(eq_dates(eq_idx), 3:10));
+    ax.title.text = "Portfolio value on the test window (same period)"; ax.title.font_size = 3;
     cur_unit = "USD";
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
     ax.y_label.text = "Value (" + cur_unit + ")"; ax.x_label.text = "";
     ax.y_label.font_size = 2;
-    lg = legend(labels, "in_lower_right"); lg.font_size = 2;
-    ax.margins = [0.17, 0.06, 0.04, 0.17];
+    set(gui.key_eq, "string", key + "</html>");
+    ax.margins = [0.17, 0.06, 0.05, 0.20];
 endfunction
 
 
@@ -542,8 +547,9 @@ function s = dataset_label()
     global app_state
     if app_state.custom_path <> "" then
         s = "Custom: " + app_state.custom_path;
-    elseif has(app_state.data) & isfield(app_state.data, "source_mode") & ..
-           (app_state.data.source_mode == "LIVE_MARKET" | app_state.data.source_mode == "MOCK_MARKET") then
+    elseif has(app_state.data) & isfield(app_state.data, "source_mode") & app_state.data.source_mode == "MOCK_MARKET" then
+        s = "MOCK " + app_state.data.symbol + " (" + app_state.data.exchange + ", synthetic fixture)";
+    elseif has(app_state.data) & isfield(app_state.data, "source_mode") & app_state.data.source_mode == "LIVE_MARKET" then
         s = app_state.data.symbol + " (" + app_state.data.exchange + ", " + app_state.data.provider + ")";
     elseif app_state.dataset_idx <= size(app_state.dataset_labels, 2) then
         s = app_state.dataset_labels(app_state.dataset_idx);
@@ -622,7 +628,7 @@ endfunction
 function refresh_comparison()
     global gui app_state
     if ~has(app_state.cmp) then
-        set_list(gui.lb_cmp, ["No comparison yet.", " ", "Click Compare Models to evaluate Naive, LR, AR, ES (and Ridge)", ..
+        set_list(gui.lb_cmp, ["No comparison yet.", " ", "Click Compare Models to evaluate Naive, LR, AR, ES, and Ridge", ..
                               "on the same data, split and test window."]);
         set_list(gui.lb_wf, ["No walk-forward validation yet.", " ", "Click Walk Forward Validation (or Compare Models)."]);
     else
@@ -807,9 +813,7 @@ function on_fetch_market_data()
         exch = "NSE";
     elseif idx == 6 then
         exch = "BSE";
-    elseif idx == 4 then
-        exch = "NASDAQ";
-    end
+    end   // US option stays AUTO: the ticker may be listed on NASDAQ, NYSE, ...
 
     // Handle symbols with exchange suffix like INFY.NS or RELIANCE.BO
     if length(sym) > 3 & part(sym, length(sym)-2:length(sym)) == ".NS" then
@@ -897,6 +901,17 @@ function on_fetch_market_data()
         return;
     end
 
+    if exch == "AUTO" then
+        // No exchange was requested, so confirm the provider resolved a US listing.
+        if d.timezone <> "America/New_York" then
+            err_msg = "[" + sym + "] resolved to " + d.exchange + ", not a US exchange. Select the matching market and fetch again.";
+            set_status("Fetch failed: " + err_msg, "error");
+            show_dialog("Market Data Fetch Error", err_msg, "error");
+            return;
+        end
+        exch = d.exchange;
+    end
+
     app_state.custom_path = "";
     app_state.data = d;
     app_state.dq = data_quality_summary(d, app_state.split_ratio);
@@ -926,11 +941,31 @@ function on_model_changed()
     idx = get(gui.model_popup, "value");
     keys = ["LR", "AR", "ES", "RIDGE"];
     app_state.model_type = keys(idx);
-    if has(app_state.cmp) & ((app_state.model_type == "RIDGE") <> app_state.cmp.include_ridge) then
-        invalidate("all", "Model changed (comparison scope differs) -- click Run Analysis or Compare Models.");
-    else
-        invalidate("model", "Model changed -- click Run Analysis.");
+    if has(app_state.cmp) & isfield(app_state.cmp, "include_ridge") & app_state.cmp.include_ridge then
+        // All 5 models are already computed on the shared window: preserve comparison and valid analysis!
+        matches = find(app_state.cmp.keys == app_state.model_type);
+        if ~isempty(matches) then
+            [ok, p, msg] = read_params();
+            if ~ok then
+                app_state.analysis = [];
+                app_state.signal = [];
+                app_state.bt = [];
+                app_state.ai_explanation = [];
+                refresh_all();
+                set_status("Invalid strategy parameter: " + msg, "error");
+                return;
+            end
+            app_state.analysis = app_state.cmp.results(matches(1));
+            app_state.naive = app_state.cmp.results(1);
+            app_state.signal = make_signal(app_state.analysis, p);
+            app_state.bt = [];
+            app_state.ai_explanation = [];
+            refresh_all();
+            set_status("Switched to " + model_display_name(app_state.model_type) + " (5-model comparison preserved).", "ok");
+            return;
+        end
     end
+    invalidate("model", "Model changed -- click Run Analysis.");
 endfunction
 
 
@@ -1045,8 +1080,9 @@ function ensure_comparison()
         app_state.n_folds = nf;
         invalidate("cmp");
     end
-    include_ridge = (app_state.model_type == "RIDGE");
-    set_status("Training models and running walk-forward validation...");
+    // Always evaluate all 5 models (Naive, LR, AR, ES, Ridge) so Ridge never disappears across model selections
+    include_ridge = %t;
+    set_status("Training all 5 models and running walk-forward validation...");
     app_state.cmp = compare_models(app_state.data, app_state.split_ratio, lb, ES_ALPHA, ES_BETA, nf, include_ridge);
 endfunction
 
@@ -1143,14 +1179,15 @@ function on_ai_mode_changed()
     v = get(gui.ai_mode_popup, "value");
     if v == 2 then
         app_state.ai_mode = "ai";
-        set_status("Explanation mode: AI Assistant (Google Gemini Cloud API / fallback enabled).", "info");
+        app_state.ai_explanation = [];
+        set_status("Explanation mode: AI Assistant (click Explain Forecast to call Gemini API).", "info");
     else
         app_state.ai_mode = "offline";
+        app_state.ai_explanation = [];
         set_status("Explanation mode: Deterministic Offline (zero network / pure Scilab).", "info");
-    end
-    app_state.ai_explanation = [];
-    if app_state.info_tab == "ai" | app_state.info_tab == "insights" then
-        refresh_ai_insights(%t);
+        if app_state.info_tab == "ai" | app_state.info_tab == "insights" then
+            refresh_ai_insights(%f);
+        end
     end
 endfunction
 
@@ -1285,10 +1322,14 @@ endfunction
 
 function on_about()
     show_dialog("About StockVision V3", ["StockVision V3 -- Quantitative Research & Forecasting Terminal (Scilab)."; ..
-        "Linear Regression, AR and Holt exponential smoothing vs a naive baseline,"; ..
-        "walk-forward validation and an illustrative backtest vs buy & hold."; " "; ..
-        "Features: Data-quality anomaly flags, exact 95% OLS prediction intervals,"; ..
-        "and dynamic quantitative research interpretation."; " "; ..
+        "5-model shared-window suite: Linear Regression, Ridge Regression (L2),"; ..
+        "AR(p) time-series, and Holt exponential smoothing vs Naive baseline."; ..
+        "Includes expanding-window walk-forward CV and lagged backtest vs buy & hold."; " "; ..
+        "Uncertainty & AI: Approximate leverage-adjusted 95% Student-t PIs (LR, AR, Ridge),"; ..
+        "approximate +/-1.96 s_e bands (ES, Naive), Mode A offline quantitative briefing,"; ..
+        "and optional Mode B Google Gemini API explanation (header-only auth)."; " "; ..
+        "Security: Header-based auth with strict HTTPS host allowlists for Twelve Data"; ..
+        "(api.twelvedata.com) and Gemini (generativelanguage.googleapis.com)."; " "; ..
         "Educational research tool, not financial advice. Bundled data is synthetic."], "info");
 endfunction
 
@@ -1392,7 +1433,7 @@ function [lb, hd] = mk_list_panel(title, x, y, w, hh)
     hd = mk_head(title, x, y + hh - HEAD_H, w);
     lb = uicontrol(gui.fig, "style", "listbox", "units", "normalized", ..
                    "position", [x y w hh - HEAD_H], "backgroundcolor", [1 1 1], ..
-                   "fontname", "Monospaced", "fontsize", 11);
+                   "fontname", "Monospaced", "fontsize", 9.5);
 endfunction
 
 
@@ -1460,7 +1501,7 @@ mk_text("Model", LX, 0.796, LW, 0.020, %f, "left");
 gui.model_popup = uicontrol(gui.fig, "style", "popupmenu", ..
     "string", "Linear Regression|AR Time-Series|Exponential Smoothing|Ridge Regression (L2)", ..
     "units", "normalized", "position", [LX 0.768 LW 0.026], "fontsize", 11, "fontname", "Segoe UI", "value", 1, ..
-    "callback", "on_model_changed()", "tooltipstring", "Model analysed by Run Analysis and Run Backtest");
+    "callback", "on_model_changed()", "tooltipstring", "Model analysed by Run Analysis and Run Backtest (Compare always runs all 5 models)");
 
 mk_head("PARAMETERS", LX, 0.736, LW);
 mk_text("Train / test split", LX, 0.712, LW, 0.020, %f, "left");
@@ -1493,7 +1534,7 @@ mk_head("ACTIONS & AI INSIGHTS", LX, 0.352, LW);
 gui.btn_run = mk_button("Run Analysis", LX, 0.306, LW, "on_run_analysis()", "Fit the selected model and evaluate it on the test window", 0.034);
 gui.btn_compare = mk_button("Compare Models", LX, 0.268, LW, "on_compare()", "Naive vs LR vs AR vs ES vs Ridge on the same window, with ranking", 0.034);
 gui.btn_backtest = mk_button("Run Backtest", LX, 0.230, LW, "on_run_backtest()", "Trade the model signals vs buy & hold (needs Run Analysis)", 0.034);
-gui.btn_wf = mk_button("Walk Forward Validation", LX, 0.192, LW, "on_walk_forward()", "Expanding-window validation over several chronological folds", 0.034);
+gui.btn_wf = mk_button("Walk Forward Validation", LX, 0.192, LW, "on_walk_forward()", "Expanding-window CV for all 5 models (Naive, LR, AR, ES, Ridge)", 0.034);
 gui.ai_mode_popup = uicontrol(gui.fig, "style", "popupmenu", ..
     "string", "Offline (Deterministic)|AI Assistant (Cloud)", ..
     "units", "normalized", "position", [LX 0.158 LW 0.026], "fontsize", 10, "fontname", "Segoe UI", "value", 1, ..
@@ -1540,24 +1581,28 @@ gui.tab_ai = uicontrol(gui.fig, "style", "pushbutton", "string", "AI Insights", 
     "position", [0.920 y_tab 0.070 0.024], "fontsize", 10, "fontname", "Segoe UI", "callback", "show_info_tab(""ai"")", ..
     "tooltipstring", "Evidence-grounded forecast explanation, model disagreement & uncertainty intelligence");
 
-// Row B: results + comparison/ranking + comparison chart
-[gui.lb_res, gui.head_res] = mk_list_panel("MODEL RESULTS", RX, 0.344, 0.204, 0.306);
-[gui.lb_cmp, gui.head_cmp] = mk_list_panel("MODEL COMPARISON & RANKING", 0.412, 0.344, 0.288, 0.306);
-[gui.ax_cmp, gui.head_cmpchart] = mk_axes_panel("MODEL COMPARISON CHART", 0.704, 0.344, 0.288, 0.306);
+// Row B: results (widened) + comparison/ranking (all 5 models) + comparison chart
+[gui.lb_res, gui.head_res] = mk_list_panel("MODEL RESULTS", RX, 0.344, 0.228, 0.306);
+[gui.lb_cmp, gui.head_cmp] = mk_list_panel("MODEL COMPARISON & RANKING", 0.436, 0.344, 0.306, 0.306);
+[gui.ax_cmp, gui.head_cmpchart] = mk_axes_panel("MODEL COMPARISON CHART", 0.746, 0.344, 0.246, 0.306);
 
 // Backtest summary strip
 gui.strip = uicontrol(gui.fig, "style", "text", "string", "  Backtest summary: not run yet", "units", "normalized", ..
     "position", [RX 0.316 RW 0.024], "backgroundcolor", GUI_STRIP_BG, "foregroundcolor", GUI_STRIP_FG, ..
     "fontsize", 13, "fontweight", "bold", "fontname", "Segoe UI", "horizontalalignment", "left");
 
-// Row C: equity chart + backtest summary + walk-forward
-[gui.ax_eq, gui.head_eq] = mk_axes_panel("BACKTEST: EQUITY CURVE", RX, 0.044, 0.288, 0.268);
-[gui.lb_bt, gui.head_bt] = mk_list_panel("BACKTEST SUMMARY (strategy vs buy & hold)", 0.496, 0.044, 0.204, 0.268);
-[gui.lb_wf, gui.head_wf] = mk_list_panel("WALK-FORWARD VALIDATION", 0.704, 0.044, 0.288, 0.268);
+// Row C: equity chart + backtest summary (widened) + walk-forward (all 5 models)
+gui.head_eq = mk_head("BACKTEST: EQUITY CURVE", RX, 0.044 + 0.268 - HEAD_H, 0.256);
+gui.key_eq = uicontrol(gui.fig, "style", "text", "string", "", "units", "normalized", ..
+    "position", [RX 0.044 + 0.268 - HEAD_H - 0.024 0.256 0.024], "backgroundcolor", [1 1 1], "fontsize", 11, ..
+    "horizontalalignment", "left");
+gui.ax_eq = make_axes(RX, 0.044, 0.256, 0.268 - HEAD_H - 0.024);
+[gui.lb_bt, gui.head_bt] = mk_list_panel("BACKTEST SUMMARY (vs B&H)", 0.464, 0.044, 0.220, 0.268);
+[gui.lb_wf, gui.head_wf] = mk_list_panel("WALK-FORWARD VALIDATION", 0.688, 0.044, 0.304, 0.268);
 
 gui.ph_main = mk_placeholder(RX, 0.656, 0.496, 0.228);
-gui.ph_cmp = mk_placeholder(0.704, 0.344, 0.288, 0.278);
-gui.ph_eq = mk_placeholder(RX, 0.044, 0.288, 0.240);
+gui.ph_cmp = mk_placeholder(0.746, 0.344, 0.246, 0.278);
+gui.ph_eq = mk_placeholder(RX, 0.044, 0.256, 0.240);
 
 // --- status bar -------------------------------------------------------------------
 gui.status = uicontrol(gui.fig, "style", "text", "string", "  Ready.", "units", "normalized", ..
