@@ -1,16 +1,16 @@
 # StockVision — Final Project Closure & Reconciliation Report
 
 - **Repository:** `https://github.com/Subodh-17/stockvision-scilab-gui`
-- **Primary Merged Commit (`origin/main`):** `a9ebc1483179f1e17af9f289100a73e37e1f69ce` (PR `#5`, merged `2026-12-24T13:45:42Z`, feature tip `5fcbe6df65df2df7382743bd6b6e388d81b47a0b`)
-- **Main CI Run on `a9ebc14`:** [`51597650227`](https://github.com/Subodh-17/stockvision-scilab-gui/actions/runs/51597650227) — **`completed / success`** (`1m38s`: `Static Security, Config & Link Validation` + `Scilab 2026.1.0 Verification Suites`)
-- **Post-Merge Polish Branch:** `fix/final-release-polish` (PR `#6` -> `main`, base `a9ebc1483179f1e17af9f289100a73e37e1f69ce`, verified code tip `5cac91049b33f5860b2d80c811b6a1f44cc01a01`, CI push `51605129666` & PR `51614796732` **SUCCESS**)
+- **Release Tag:** **`v3.0.0`** (tag object `3952324b569b15cd56b911353ce2d1315dd19d9f`, peeled commit `7201d842e44da029f59a825384ad36fe2729be95`)
+- **GitHub Release:** [`https://github.com/Subodh-17/stockvision-scilab-gui/releases/tag/v3.0.0`](https://github.com/Subodh-17/stockvision-scilab-gui/releases/tag/v3.0.0) (published `2026-12-24T17:03:19Z`)
+- **Primary Release Commit (`main`):** `7201d842e44da029f59a825384ad36fe2729be95` (PR `#6` merged `2026-12-24T16:40:24Z`; prior PR `#5` merged at `a9ebc1483179f1e17af9f289100a73e37e1f69ce`)
+- **Main CI Run `#21` on `7201d84`:** [`51626862816`](https://github.com/Subodh-17/stockvision-scilab-gui/actions/runs/51626862816) — **`completed / success`** (`Static Security, Config & Link Validation` + `Scilab 2026.1.0 Verification Suites`)
 - **PR Disposition:**
   - **PR `#5` (`fix/phase3-review-findings` -> `main`):** **MERGED** (`a9ebc14`)
-  - **PR `#6` (`fix/final-release-polish` -> `main`):** **READY FOR REVIEW** (all pre-merge gates passed; **not merged yet**)
+  - **PR `#6` (`fix/final-release-polish` -> `main`):** **MERGED** (`7201d84`)
   - **PR `#4` (`docs/status-sync-2026-12-13`):** **CLOSED** as superseded by PR `#3` (`86c5555`), PR `#5` (`a9ebc14`), and updated `CURRENT_STATUS.md`
-  - **PR `#2` (`chore/github-repo-hygiene`, `6d9c63d`):** **OPEN** (untouched — owner decision on removing `!verification_logs/*.log`)
-- **Release Tag / GitHub Release:** **NOT YET PUBLISHED** (awaiting PR `#6` merge, post-merge `main` CI, and tag `v3.0.0` build/publish)
-- **Final Verdict:** **`READY TO MERGE PR #6`** (not yet `PROJECT CLOSED` until PR `#6` merges, `main` CI passes, and `v3.0.0` is published and download-tested)
+  - **PR `#2` (`chore/github-repo-hygiene`, `6d9c63d`):** **OPEN** (optional follow-up `.gitignore` cleanup; untouched)
+- **Final Verdict:** **`PROJECT CLOSED`**
 
 > [!IMPORTANT]
 > **Reviewer Independence Disclosure:** Per `reports/audit/claude_review_package_final/CLAUDE_FINAL_INDEPENDENT_REVIEW.md`, Claude wrote commit `79e05a8` (fixing `P1-1`, `P1-2`, `P2-1`–`P2-5`). Those commits were re-tested by execution, but that portion is **not** a third-party review of `79e05a8`. This independence limitation is preserved permanently in the audit record.
@@ -114,12 +114,39 @@
 | 9 | Documentation | **9.5/10** | V3 PDFs regenerated via headless Chrome, `CHANGELOG.md` added, `"exact"` wording & stale counts fixed |
 | 10 | Reproducibility | **9.5/10** | Deterministic outputs, reproducible `git archive` dry-run on `5cac910` (`146` entries, `0` forbidden) |
 | 11 | Desktop usability | **9.0/10** | Single integrated `1460x860` native Scilab window, zero toolboxes; requires Scilab `2026.1.0` installed |
-| 12 | Release readiness | **9.0/10** | All pre-merge gates passed; PR `#6` merge, post-merge `main` CI, `v3.0.0` tag, and GitHub Release publication remain |
+| 12 | Release readiness | **9.5/10** | Tag `v3.0.0` published, both reproducible archives & `SHA256SUMS.txt` verified via independent download + smoke tests |
 
 ---
 
-## 5. Final Verdict
+## 5. Published Release Assets & Independent Download Verification (`v3.0.0`)
 
-### **`READY TO MERGE PR #6`**
+- **Tag / Target Commit:** `v3.0.0` (`3952324b569b15cd56b911353ce2d1315dd19d9f`) → `7201d842e44da029f59a825384ad36fe2729be95`
+- **Release URL:** `https://github.com/Subodh-17/stockvision-scilab-gui/releases/tag/v3.0.0` (`publishedAt: 2026-12-24T17:03:19Z`)
+- **Reproducibility:** Built twice each via `git archive refs/tags/v3.0.0`; both builds produced byte-identical SHA-256 digests (`ZIP_REPRO_MATCH=True`, `TGZ_REPRO_MATCH=True`; `146` entries / `125` files, `0` forbidden files, `MISSING_REQUIRED=0`).
 
-All pre-merge gates (clean-room suites, mutation tests, security/hygiene scans, V3 PDFs, 9/9 screenshots, dry-run reproducible archive, Linux CI, and owner-reported live Twelve Data + Gemini checks) have passed. **Do not mark `PROJECT CLOSED`** until PR `#6` is merged, `main` CI passes on the merge commit, tag `v3.0.0` is created, the reproducible release archive + `SHA256SUMS.txt` are published as a GitHub Release, and the downloaded archive is verified.
+| Asset | Size (bytes) | SHA-256 | Download & Checksum | Smoke Test (Path w/ Spaces) |
+|---|---:|---|---|---|
+| `StockVision-v3.0.0.zip` | `6,469,273` | `6848f89214fbf3cecfcce7209040e57426cc1479d50f5cb70b1347cab2dc5b25` | **PASS** (matches `SHA256SUMS.txt` & GitHub digest) | **`DL_SMOKE_PASS`** (`MODELS=5 ROWS=300 WF_FOLDS=5 AI=OFFLINE_DETERMINISTIC`) |
+| `StockVision-v3.0.0.tar.gz` | `6,389,253` | `43f67fe5b8f5e60265f1e59c11947c0787cc34a53dab5c81d162730a108aae65` | **PASS** (matches `SHA256SUMS.txt` & GitHub digest) | **`DL_SMOKE_PASS`** (`MODELS=5 ROWS=300 WF_FOLDS=5 AI=OFFLINE_DETERMINISTIC`) |
+| `SHA256SUMS.txt` | `181` | `398637e7fdd1b92fb97c38f1c689c23dde6f2b563d17cddae5d3c3b456bb9666` | **PASS** (downloaded & verified) | N/A |
+
+- Pre-upload extracted smoke tests on `tech_growth_stock.csv` + mock provenance also passed (`ARCHIVE_SMOKE_PASS [ZIP]`, `ARCHIVE_SMOKE_PASS [TARGZ]`). All temporary build and download directories were cleaned (`TMP_DIRS_CLEANED=True`).
+
+---
+
+## 6. Known Limitations (Retained Honestly)
+
+- Distributed as reproducible source archives requiring **Scilab `2026.1.0`** installed (no standalone installer).
+- Prediction intervals are approximate under Gaussian assumptions; real market returns exhibit fat tails and volatility clustering.
+- Live provider checks are recorded as owner-reported `PASS` (`2026-12-24T21:56:21+05:30`); raw HTTP payloads and keys were intentionally not archived.
+- Diagnostic harnesses (`reports/audit/harness/`) remain local-only outside GitHub Actions CI.
+- Reviewer independence disclosure: Claude authored commit `79e05a8` and re-tested it during final review.
+- Educational/research tool only — **not financial advice**.
+
+---
+
+## 7. Final Verdict
+
+### **`PROJECT CLOSED`**
+
+StockVision `v3.0.0` is merged on `main` (`7201d84`), green on Linux CI run `#21` (`51626862816`), tagged (`v3.0.0`), published on GitHub Releases, reproducibly built from the tag, independently downloaded, checksum-verified against `SHA256SUMS.txt`, and smoke-tested from clean paths containing spaces. No release blockers remain.
