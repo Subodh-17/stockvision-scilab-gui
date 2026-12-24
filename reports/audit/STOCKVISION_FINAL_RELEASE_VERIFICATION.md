@@ -2,9 +2,10 @@
 
 - **Repository:** `Subodh-17/stockvision-scilab-gui`
 - **Merged `origin/main`:** `a9ebc1483179f1e17af9f289100a73e37e1f69ce` (PR `#5`, CI run `51597650227` **SUCCESS**)
-- **Final Polish Branch:** `fix/final-release-polish`
-- **Date:** `2026-12-24`
-- **Status:** **`RELEASE BLOCKED — OWNER ACTION REQUIRED`** (mandatory live provider verification gate has not been executed because disposable env-var keys are unset)
+- **Final Polish Branch:** `fix/final-release-polish` (PR `#6` -> `main`, base `a9ebc1483179f1e17af9f289100a73e37e1f69ce`)
+- **Prior Verified Code Tip:** `5cac91049b33f5860b2d80c811b6a1f44cc01a01` (CI push run `51605129666` & PR run `51614796732` **SUCCESS**)
+- **Date:** `2026-12-24` (live provider gate updated `2026-12-24T21:56:21+05:30`)
+- **Status:** **`READY TO MERGE PR #6`** (all pre-merge gates passed; tag `v3.0.0` and GitHub Release NOT yet created)
 
 ---
 
@@ -36,11 +37,14 @@
     - `07_Backtest_Integrated.png`: `410,748 B` (`C15A2640F5864FC5`)
     - `08_Walk_Forward_Validation.png`: `405,680 B` (`6FE08EAFB03A046A`)
     - `09_Final_Dashboard.png`: `415,081 B` (`6303964F26DAD588`)
-- **Phase D — Live Providers:** **NOT VERIFIED.** `STOCKVISION_ALLOW_LIVE_CHECK`, `TWELVE_DATA_API_KEY`, `GEMINI_API_KEY`, and `STOCKVISION_AI_KEY` are all unset. Local `config/market_data_config.json` was never opened.
+- **Phase D — Live Providers:** **OWNER-REPORTED `PASS` (`2026-12-24T21:56:21+05:30`).**
+  - **Twelve Data** (`https://api.twelvedata.com/time_series`, `Authorization: apikey` header): **Owner-reported `PASS`** (executed locally by owner via `tools/verify_live_providers_manual.sce`).
+  - **Google Gemini** (`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent`, `x-goog-api-key` header): **Owner-reported `PASS`** (executed locally by owner via `tools/verify_live_providers_manual.sce`).
+  - *Evidence boundary:* Raw provider HTTP payloads, status codes, bar counts, and API keys were intentionally not shared into this repository or chat. Post-check env-var audit confirmed `STOCKVISION_ALLOW_LIVE_CHECK`, `TWELVE_DATA_API_KEY`, `GEMINI_API_KEY`, and `STOCKVISION_AI_KEY` are all `UNSET` across `Process`, `User`, and `Machine` scopes. Local `config/market_data_config.json` was never opened. Owner reminded to revoke/rotate disposable keys.
 - **Phase E — PDF & Documentation Audit:** Regenerated all 3 V3 PDFs via headless Chrome from updated V3 sources:
   - `02_Documentation/StockVision_README.pdf` (`780,147 B`)
   - `02_Documentation/StockVision_Project_Report.pdf` (`545,989 B`)
   - `04_Problem_Statement/StockVision_Problem_Statement.pdf` (`72,887 B`)
   - Removed stale `"exact"` PI wording across `README.md`, `problem.md`, and `report.md`; updated `CURRENT_STATUS.md`, `CHANGELOG.md`, and added historical snapshot banner to `PUBLICATION_TEST_RESULTS.md`.
 - **Phase F — Review Reconciliation:** All `P1`–`P3` and `F-1`–`F-11` findings reconciled in `reports/audit/STOCKVISION_FINAL_PROJECT_CLOSURE.md`, preserving Claude's independence disclosure on `79e05a8`.
-- **Phase G/H — Release Archive & GitHub Release:** **HELD** pending owner live provider verification (no tag created, no GitHub Release published). See dry-run `git archive` reproducibility check performed on `fix/final-release-polish` before closing.
+- **Phase G/H — Release Archive & GitHub Release:** **HELD (awaiting PR `#6` merge + `main` CI + owner approval to tag `v3.0.0`).** Dry-run `git archive` reproducibility verified on `5cac910`: SHA-256 `DCDF81B39195853775B4B7D8D8300FCB2FC799DFDEA08E5AC9AA60DD49B26F2F` (`146` entries, `0` forbidden files), extracted smoke test passed (`SMOKE_PASS=1 MODELS=5 ROWS=300`). Re-build from the final `v3.0.0` tag commit after PR `#6` merges.
