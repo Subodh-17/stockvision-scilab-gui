@@ -38,7 +38,7 @@ function capture(filename, desc)
     sleep(900);
     p = out_dir + filename;
     if getos() == "Windows" & isfile(cap_ps1) then
-        cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File """ + cap_ps1 + """ -OutPath """ + p + """ -TitleMatch ""StockVision""";
+        cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File """ + cap_ps1 + """ -OutPath """ + p + """ -TitleMatch ""StockVision V3 -- Quantitative""";
         st = host(cmd);
         if st <> 0 | ~isfile(p) then
             mprintf("  [WARN] Window capture failed (rc=%d), falling back to xs2png for %s\n", st, filename);

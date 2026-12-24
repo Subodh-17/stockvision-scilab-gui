@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)][string]$OutPath,
-    [string]$TitleMatch = "StockVision",
+    [string]$TitleMatch = "StockVision V3 -- Quantitative",
     [int]$TimeoutMs = 15000
 )
 
@@ -19,20 +19,23 @@ public class WinCap {
 
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-    public static IntPtr FindByTitle(string substr) {
+    // Match the start of the full title: editors and browsers may also show "StockVision".
+    public static IntPtr FindByTitle(string prefix) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((hWnd, lParam) => {
             if (!IsWindowVisible(hWnd)) return true;
             StringBuilder sb = new StringBuilder(512);
             GetWindowText(hWnd, sb, sb.Capacity);
             string title = sb.ToString();
-            if (!string.IsNullOrEmpty(title) && title.IndexOf(substr, StringComparison.OrdinalIgnoreCase) >= 0) {
+            if (!string.IsNullOrEmpty(title) && title.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) {
+                if (IsIconic(hWnd)) { ShowWindow(hWnd, 9); System.Threading.Thread.Sleep(400); }   // minimised windows report no usable size
                 RECT r;
                 if (GetWindowRect(hWnd, out r) && (r.Right - r.Left) > 400 && (r.Bottom - r.Top) > 300) {
                     found = hWnd;
