@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
+
+## [3.0.0-rc1] - 2026-12-24 *(Release Candidate — Live Provider Gate Pending)*
+
+### Merged on `main` (`a9ebc14`, PR `#5`)
+- **Security Hardening**
+  - Migrated Twelve Data authentication exclusively to the `Authorization: apikey` HTTP header (`market_data_adapter.sce`).
+  - Added strict HTTPS host allowlists for Twelve Data (`https://api.twelvedata.com`) and Google Gemini (`https://generativelanguage.googleapis.com`, `/v1beta/models` or `/v1/models`), rejecting redirects (`follow=%f`), alternate ports, userinfo, traversal, and non-opt-in loopback URLs.
+  - Added fail-closed origin-bound caching (`_cache_meta.source_origin` + `origin_<hash8>/` isolation), strict `meta.symbol` / `meta.exchange` validation, and non-JSON parser snippet suppression.
+  - Hardened API-key masking across error paths and HTTP 200 Gemini replies using single-pass case-insensitive matching (`ee_mask_ci`, eliminating infinite-loop risk on keys matching mask substrings).
+  - Updated `tools/verify_static_hygiene.py` to check git tracking/ignore state for local secret configs while still failing tracked or clean-room secret files.
+- **Forecasting, Statistical Integrity & Exports**
+  - Unified all 5 models (`Naive`, `Linear Regression`, `AR(p)`, `Holt Exponential Smoothing`, `Ridge Regression L2`) in the GUI comparison and report pipeline on a shared chronological window.
+  - Fixed `format_analytical_interpretation` so a model with higher test RMSE than Naive is never described as outperforming it.
+  - Unified approximate residual band labeling (`approx. band` / NOT a true prediction interval) across chart keys, offline briefings, AI grounding prompts, and CSV exports.
+  - Excluded the Naive baseline from directional consensus vote and spread so 4/4 agreeing models report strong consensus.
+  - Added RFC 4180 CSV quoting (`csv_text`) for dataset and model names containing commas or quotes.
+  - Added Ridge effective degrees-of-freedom (`n - tr(2H - H^2)`) and sandwich-leverage regression tests (mutation-verified).
+  - Switched default Gemini model from retired `gemini-1.5-flash` to `gemini-3.5-flash-lite` with explicit HTTP 404 model-not-found diagnostics.
+  - Replaced misleading Twelve Data attribution on bundled mock fixtures with `StockVision Mock (synthetic)` and renamed `sample_prediction_mock_aapl.csv`.
+  - Allowed US live market fetch (`AUTO`) to resolve both NASDAQ and NYSE listings while rejecting non-US exchanges.
+- **GUI/UX & Tooling**
+  - Widened comparison and walk-forward panels so all 5 model columns fit without horizontal scroll at `1460x860`.
+  - Moved the equity curve legend into a header strip above the plot so curves and BUY/SELL markers are never obscured.
+  - Deferred Cloud AI requests until the user clicks `Explain Forecast`; surfaced invalid strategy parameter errors on model switch.
+  - Hardened `tools/capture_window.ps1` and `tools/capture_screens.sce` to match the full StockVision window title prefix and restore minimized windows.
+  - Added opt-in owner-controlled live verification script (`tools/verify_live_providers_manual.sce`, gated by `STOCKVISION_ALLOW_LIVE_CHECK=1`).
+- **CI**
+  - `.github/workflows/ci.yml` runs Scilab `2026.1.0` headless CLI and Xvfb GUI suites on Linux, enforcing both exit code `0` and explicit `SUCCESS_LINE` markers.
+
+### Final Review Polish (`fix/final-release-polish`, post-`a9ebc14`)
+- Regenerated V3 PDF documentation (`02_Documentation/StockVision_README.pdf`, `02_Documentation/StockVision_Project_Report.pdf`, `04_Problem_Statement/StockVision_Problem_Statement.pdf`) from current V3 sources via headless Chrome, replacing obsolete V2 PDFs (`F-2`).
+- Improved comparison bar-label vertical staggering when neighboring bars are close and shortened the Ridge interval line in `MODEL RESULTS` (`F-4`).
+- Updated remaining `"exact"` 95% PI wording to `"approximate"` in `README.md` and `02_Documentation/source/` (`F-5`).
+- Updated `CURRENT_STATUS.md` and added historical snapshot banner to `reports/audit/PUBLICATION_TEST_RESULTS.md` (`F-6`).
+- Added regression tests for Cloud AI mode switch privacy (`0` HTTP calls), equity key strip presence, small-sample directional accuracy, `48–55%` wording, `ee_sanitize_reply` ordinary-prose preservation, and synthetic asset briefing labels (`F-7`–`F-10`).
+- Closed obsolete PR `#4` (`docs/status-sync-2026-12-13`); preserved PR `#2` (`.gitignore` hygiene) open for owner review.
+
+## [3.0.0-alpha] - 2026-12-21
+- Merged PR `#3` (`86c5555`): initial Twelve Data `Authorization` header auth and Scilab `2026.1.0` GitHub Actions CI.
+- Merged PR `#1` (`cba73ab`): clean-room vs. cached test count clarification and repository documentation updates.

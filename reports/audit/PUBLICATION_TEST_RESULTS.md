@@ -1,3 +1,5 @@
+> **HISTORICAL SNAPSHOT (2026-12-03):** This file records pre-Phase-2 baseline results (`42b12b6` + patch). Current verified V3 results live in `README.md` Section 15 and `reports/audit/STOCKVISION_FINAL_PROJECT_CLOSURE.md`.
+
 # StockVision — Publication Bundle Verification & Test Results
 
 **Reconstructed Target:** Fresh clone of `42b12b6` (`origin/main`) + `tracked_changes.patch` + `new_files/`  

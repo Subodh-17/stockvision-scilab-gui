@@ -533,6 +533,18 @@ assert_true(strindex(san_p33, k_p33) == [] & strindex(convstr(san_p33, "l"), con
             strindex(san_p33, part(k_p33, 1:9)) == [], ..
             "P3-3. ee_sanitize_error masks raw, lower-case, JSON-escaped, percent-encoded, and partial keys");
 
+// F-8: ee_sanitize_reply masks the actual key without mangling ordinary prose or leading spaces
+rep_f8 = ee_sanitize_reply("  note monkey=3 secret=" + k_p33, k_p33);
+assert_true(part(rep_f8, 1:14) == "  note monkey=" & strindex(rep_f8, "monkey=3") <> [] & strindex(rep_f8, k_p33) == [], ..
+            "F-8. ee_sanitize_reply preserves leading spaces and monkey=3 while masking the key");
+
+// F-10: bundled synthetic dataset without symbol/exchange does not say UNKNOWN (AUTO | USD)
+d_f10 = struct("n", 10, "dates", ["2025-01-01";"2025-01-10"], "close", (91:100)');
+s_f10 = ee_build_snapshot(d_f10, [], [], [], [], [], struct("buy", 0.5, "sell", -0.5));
+t_f10 = strcat(ee_generate_offline_explanation(s_f10), " ");
+assert_true(s_f10.symbol <> "UNKNOWN" & s_f10.exchange <> "AUTO" & strindex(t_f10, "UNKNOWN (AUTO") == [], ..
+            "F-10. Synthetic dataset briefing avoids UNKNOWN (AUTO | USD)");
+
 // A key that also appears inside the mask text must not loop forever (a regression hangs here)
 self_ok = %t;
 for k_self = ["API_KEY", "MASKED_API_KEY"]

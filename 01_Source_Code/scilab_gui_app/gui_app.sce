@@ -412,9 +412,18 @@ function draw_comparison_chart()
     ax.font_size = 2;
     ax.x_ticks = tlist(["ticks", "locations", "labels"], (1:nm)', lab(:));
     for i = 1:nm
-        xstring(i - 0.33, vals(i, 1) + ymax * 0.015, msprintf("%.2f", vals(i, 1)));
+        y1 = vals(i, 1) + ymax * 0.018;
+        y2 = vals(i, 2) + ymax * 0.018;
+        if abs(vals(i, 1) - vals(i, 2)) < ymax * 0.065 then
+            if vals(i, 2) >= vals(i, 1) then
+                y2 = max(y2, y1 + ymax * 0.055);
+            else
+                y1 = max(y1, y2 + ymax * 0.055);
+            end
+        end
+        xstring(i - 0.36, y1, msprintf("%.2f", vals(i, 1)));
         t = gce(); t.font_size = 2;
-        xstring(i + 0.03, vals(i, 2) + ymax * 0.015, msprintf("%.2f", vals(i, 2)));
+        xstring(i + 0.02, y2, msprintf("%.2f", vals(i, 2)));
         t = gce(); t.font_size = 2;
     end
     ax.margins = [0.12, 0.06, 0.04, 0.19];
