@@ -341,7 +341,7 @@ ck(has(app_state.data) & app_state.data.symbol == "INFY" & app_state.data.exchan
    app_state.data.source_mode == "LIVE_MARKET", "TD GUI fetch: INFY NSE live fetch succeeds with resolved config");
 ck(g_td_http_nargs == 5 & g_td_http_fol == %f & g_td_http_verb == %f & g_td_http_tmo == 15 & ..
    strindex(g_td_http_url, "https://api.twelvedata.com/time_series") == 1 & ..
-   strindex(g_td_http_url, "exchange=NSE") <> [] & strindex(g_td_http_url, "apikey=") == [] & ..
+   strindex(g_td_http_url, "exchange=NSE") <> [] & strindex(convstr(g_td_http_url, "l"), "apikey") == [] & ..
    strindex(g_td_http_url, "TD_GUI_DUMMY_SECRET_42") == [] & or(g_td_http_hdrs == "Authorization: apikey TD_GUI_DUMMY_SECRET_42") & ..
    strindex(get(gui.status, "string"), "TD_GUI_DUMMY_SECRET_42") == [] & ..
    strindex(strcat(app_state.info_dq, " "), "TD_GUI_DUMMY_SECRET_42") == [], ..
@@ -357,8 +357,6 @@ ck(strindex(get(gui.status, "string"), "Fetch failed:") <> [] & ..
    strindex(strcat(app_state.info_dq, " "), "TD_GUI_DUMMY_SECRET_42") == [], ..
    "TD GUI fetch: 401 provider auth error masks >=8-char prefix and lowercase suffix outside Authorization line");
 g_td_http_mode = "redir302";
-prev_sym_8c = "";
-if has(app_state.data) then prev_sym_8c = app_state.data.symbol; end
 on_fetch_market_data();
 ck(strindex(get(gui.status, "string"), "Fetch failed:") <> [] & strindex(get(gui.status, "string"), "302") <> [], ..
    "TD GUI fetch: 302 redirect is blocked cleanly in GUI workflow");

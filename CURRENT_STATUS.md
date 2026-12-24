@@ -1,6 +1,6 @@
 # StockVision Scilab GUI — Current Project Status
 
-**Repository:** `E:\Projects\StockVision` (`main` @ `42b12b6`, `origin/main` matched at baseline)  
+**Repository:** [`Subodh-17/stockvision-scilab-gui`](README.md) (baseline `42b12b6` prior to GitHub PRs `#1`–`#3`)
 **Last Updated:** 2026-12-03  
 **Active Environment:** Windows 11 64-bit, Scilab `2026.1.0` (`WScilex-cli.exe`, zero external toolboxes required)
 
@@ -20,7 +20,7 @@ StockVision V3 progressed through structured engineering and verification phases
 ## 2. Current State After Remediation, Hardening & Publication Preparation (Uncommitted)
 
 - **Git Working Tree State:** All source, test, documentation, and audit modifications remain **uncommitted and unstaged** awaiting explicit user publication approval (`git diff --cached --name-only` is empty):
-  - 4 production scripts updated: [`model_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/model_engine.sce), [`market_data_adapter.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/market_data_adapter.sce), [`explanation_engine.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/explanation_engine.sce), [`gui_app.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/gui_app.sce)
+  - 4 production scripts updated: [`model_engine.sce`](01_Source_Code/scilab_gui_app/model_engine.sce), [`market_data_adapter.sce`](01_Source_Code/scilab_gui_app/market_data_adapter.sce), [`explanation_engine.sce`](01_Source_Code/scilab_gui_app/explanation_engine.sce), [`gui_app.sce`](01_Source_Code/scilab_gui_app/gui_app.sce)
   - All 6 core test suites updated (`test_model_engine.sce`, `test_gui_workflow.sce`, `test_market_data_adapter.sce`, `test_forecasting_phase2.sce`, `test_explanation_engine.sce`, `test_statistical_integrity_phase5.sce`).
   - Stale pre-Phase-2 `verification_logs/*.log` removed; `README.md` synchronized; permanent audit reports & harnesses compiled in `reports/audit/`.
   - `config/market_data_config.json` remains untracked and `.gitignore`d (zero credentials leaked).
@@ -34,5 +34,5 @@ StockVision V3 progressed through structured engineering and verification phases
 
 ## 3. Immediate Next Action Required
 
-1. **Review Publication Package & Audit:** Review [`GITHUB_PUBLICATION_READINESS.md`](file:///E:/Projects/StockVision/reports/audit/GITHUB_PUBLICATION_READINESS.md) and the external publication bundle before authorizing staging/commit/push to `Subodh-17/stockvision-scilab-gui` (`main`).
-2. **Remaining Follow-Up (Post-Publication):** Migrate Twelve Data `http_get` from `?apikey=` query param to HTTP `Authorization: apikey` header (with `https://` host allowlist) in [`market_data_adapter.sce`](file:///E:/Projects/StockVision/01_Source_Code/scilab_gui_app/market_data_adapter.sce).
+1. **Review Publication Package & Audit:** Review [`GITHUB_PUBLICATION_READINESS.md`](reports/audit/GITHUB_PUBLICATION_READINESS.md) before staging/merging release changes to `Subodh-17/stockvision-scilab-gui` (`main`).
+2. **Post-Audit Security & CI Remediation Completed:** Migrated Twelve Data `http_get` from `?apikey=` query param to HTTP `Authorization: apikey` header with `https://api.twelvedata.com` host allowlist in [`market_data_adapter.sce`](01_Source_Code/scilab_gui_app/market_data_adapter.sce), added static hygiene validation (`01_Source_Code/scilab_gui_app/tools/verify_static_hygiene.py`), and added reproducible GitHub Actions CI (`.github/workflows/ci.yml`).

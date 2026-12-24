@@ -569,6 +569,223 @@ assert_true(strindex(clean_ci, "TD_Secret_999") == [] & strindex(clean_ci, "apik
             strindex(clean_ci, "Authorization: ***MASKED***") <> [], ..
             "mda_sanitize_error masks uppercase APIKEY, Authorization header, and raw key");
 
+// ---------------------------------------------------------------------------
+// Group 9: Header Authentication, Host Allowlist & Error Redaction
+// ---------------------------------------------------------------------------
+mprintf("\n--- Group 9: Twelve Data Header Auth & Base URL Security ---\n");
+
+// 13a. Base URL allowlist blocks non-HTTPS, userinfo @, untrusted hosts, and query/fragment overrides
+bad_bases = ["http://plain.invalid", ..
+             "https://api.twelvedata.com@evil.invalid", ..
+             "https://evil.invalid", ..
+             "https://api.twelvedata.com/x?y=1#"];
+for bi = 1:size(bad_bases, "*")
+    cfg_badb = mda_default_config();
+    cfg_badb.api_key = "TD_UNIT_HDR_KEY_99";
+    cfg_badb.cache_enabled = %f;
+    cfg_badb.base_url = bad_bases(bi);
+    b_blocked = %f;
+    try
+        mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_badb);
+    catch
+        b_msg = convstr(strcat(lasterror(), " "), "l"); b_blocked = (strindex(b_msg, "base_url") <> [] | strindex(b_msg, "base url") <> []);
+    end
+    assert_true(b_blocked, "Blocks untrusted base_url before transport: " + bad_bases(bi));
+end
+
+// 13b. Direct http_get spy confirms zero ?apikey= in URL, Authorization header, and safe curl flags
+global hg_calls hg_argc hg_url hg_hdrs hg_timeout hg_follow hg_verbose hg_mode;
+hg_calls = 0; hg_argc = 0; hg_url = ""; hg_hdrs = []; hg_timeout = -1; hg_follow = %t; hg_verbose = %t; hg_mode = "ok";
+funcprot(0);
+function [rv_hg, hc_hg] = http_get(url_hg, headers, timeout, follow, verbose)
+    global hg_calls hg_argc hg_url hg_hdrs hg_timeout hg_follow hg_verbose hg_mode;
+    hg_calls = hg_calls + 1;
+    hg_argc = argn(2);
+    hg_url = url_hg; hg_hdrs = headers; hg_timeout = timeout; hg_follow = follow; hg_verbose = verbose;
+    if hg_mode == "throw_hdr" then
+        error("Transport failure Authorization: apikey TD_UNIT_HDR_KEY_99 url=" + url_hg);
+    elseif hg_mode == "timeout_err" then
+        error("Operation timed out after 15000 milliseconds with Authorization: apikey TD_UNIT_HDR_KEY_99");
+    elseif hg_mode == "echo_401" then
+        rv_hg = "{""status"":""error"",""code"":401,""message"":""Invalid key TD_UNIT_HDR_KEY_99""}";
+        hc_hg = 401;
+    elseif hg_mode == "http_400_json" then
+        rv_hg = "{""status"":""error"",""code"":400,""message"":""Invalid symbol BADSYM with key TD_UNIT_HDR_KEY_99""}";
+        hc_hg = 400;
+    elseif hg_mode == "http_401_text" then
+        rv_hg = "Unauthorized access for Authorization: apikey TD_UNIT_HDR_KEY_99";
+        hc_hg = 401;
+    elseif hg_mode == "http_403_empty" then
+        rv_hg = "";
+        hc_hg = 403;
+    elseif hg_mode == "http_429_html" then
+        rv_hg = "<html><body><h1>429 Too Many Requests</h1>Authorization: apikey TD_UNIT_HDR_KEY_99</body></html>";
+        hc_hg = 429;
+    elseif hg_mode == "http_500_html" then
+        rv_hg = "<html><body>500 Internal Server Error key=TD_UNIT_HDR_KEY_99</body></html>";
+        hc_hg = 500;
+    elseif hg_mode == "http_503_json_no_status" then
+        rv_hg = "{""message"":""Service overloaded for TD_UNIT_HDR_KEY_99""}";
+        hc_hg = 503;
+    elseif hg_mode == "http_200_bad_json" then
+        rv_hg = "{""values"":[{bad_json_TD_UNIT_HDR_KEY_99";
+        hc_hg = 200;
+    elseif hg_mode == "http_200_no_values" then
+        rv_hg = "{""status"":""ok"",""meta"":{""symbol"":""REG_TEST_SYM""}}";
+        hc_hg = 200;
+    elseif hg_mode == "http_200_struct_ok" then
+        rv_hg = fromJSON(strcat(mgetl(mda_adapter_dir() + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), ""));
+        hc_hg = 200;
+    elseif hg_mode == "http_200_struct_err429" then
+        rv_hg = struct("status", "error", "code", 429, "message", "Rate limit for TD_UNIT_HDR_KEY_99");
+        hc_hg = 200;
+    elseif hg_mode == "http_503_struct_no_status" then
+        rv_hg = struct("error", struct("message", "Backend overloaded TD_UNIT_HDR_KEY_99"));
+        hc_hg = 503;
+    elseif hg_mode == "http_500_trunc_key" then
+        pad_prefix = strcat(repmat("X", 1, 188), "");
+        rv_hg = pad_prefix + "TD_UNIT_HDR_KEY_99_TRAILING_TEXT";
+        hc_hg = 500;
+    elseif hg_mode == "http_200_struct_no_status" then
+        base_st = fromJSON(strcat(mgetl(mda_adapter_dir() + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), ""));
+        rv_hg = struct("meta", base_st.meta, "values", base_st.values);
+        hc_hg = 200;
+    elseif hg_mode == "http_200_wrong_status_and_meta" then
+        base_st = fromJSON(strcat(mgetl(mda_adapter_dir() + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), ""));
+        rv_hg = struct("status", 200, "meta", 123, "values", base_st.values);
+        hc_hg = 200;
+    elseif hg_mode == "http_503_struct_err_empty" then
+        rv_hg = struct("error", struct());
+        hc_hg = 503;
+    elseif hg_mode == "http_200_struct_err_no_msg" then
+        rv_hg = struct("status", "error", "code", 403);
+        hc_hg = 200;
+    elseif hg_mode == "http_502_struct_wrong_types" then
+        rv_hg = struct("message", [1, 2], "error", 502);
+        hc_hg = 502;
+    elseif hg_mode == "http_200_struct_wrong_error_types" then
+        rv_hg = struct("status", "error", "code", "401", "message", ["err1", "err2"]);
+        hc_hg = 200;
+    else
+        rv_hg = strcat(mgetl(mda_adapter_dir() + "sample_data/mock_market_data/mock_twelvedata_infy_nse.json"), "");
+        hc_hg = 200;
+    end
+endfunction
+
+cfg_hdr = mda_default_config();
+cfg_hdr.api_key = "TD_UNIT_HDR_KEY_99";
+cfg_hdr.cache_enabled = %f;
+d_hdr = mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_hdr);
+assert_true(hg_calls == 1 & d_hdr.symbol == "INFY" & d_hdr.source_mode == "LIVE_MARKET", ..
+            "mda_http_get delegates cleanly to native http_get");
+assert_true(hg_argc == 5 & hg_timeout == 15 & hg_follow == %f & hg_verbose == %f, ..
+            "Native http_get enforces timeout=15, follow=%f, verbose=%f");
+assert_true(strindex(convstr(hg_url, "l"), "apikey") == [] & strindex(hg_url, "TD_UNIT_HDR_KEY_99") == [] & ..
+            or(hg_hdrs == "Authorization: apikey TD_UNIT_HDR_KEY_99"), ..
+            "Twelve Data API key sent strictly in Authorization: apikey header (zero ?apikey= in URL)");
+
+// 13c. Transport error and 401 payload echoing key never leak raw secret
+hg_mode = "throw_hdr";
+err_net_caught = %f; err_net_msg = "";
+try
+    mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_hdr);
+catch
+    err_net_caught = %t;
+    err_net_msg = strcat(lasterror(), " ");
+end
+assert_true(err_net_caught & strindex(err_net_msg, "TD_UNIT_HDR_KEY_99") == [] & ..
+            strindex(err_net_msg, "***MASKED") <> [], ..
+            "Transport exception redacts Authorization header and raw API key");
+
+hg_mode = "echo_401";
+err_401_caught = %f; err_401_msg = "";
+try
+    mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_hdr);
+catch
+    err_401_caught = %t;
+    err_401_msg = strcat(lasterror(), " ");
+end
+assert_true(err_401_caught & strindex(err_401_msg, "TD_UNIT_HDR_KEY_99") == [] & ..
+            strindex(err_401_msg, "***MASKED") <> [], ..
+            "Provider HTTP 401 error echoing API key is sanitized before propagation");
+
+// 13d. Non-200 HTTP status handling, malformed 200 JSON, timeout, cache safety & secret sanitization
+reg_sym = "REG_HTTP_TEST";
+reg_exch = "NASDAQ";
+reg_cache_p = mda_cache_path(reg_sym, reg_exch, 120);
+if isfile(reg_cache_p) then mdelete(reg_cache_p); end
+
+cfg_reg = mda_default_config();
+cfg_reg.api_key = "TD_UNIT_HDR_KEY_99";
+cfg_reg.cache_enabled = %t;
+
+reg_cases = ["http_400_json", "HTTP 400", "values", "HTTP 400 JSON error preserved"; ..
+             "http_401_text", "HTTP 401", "JSON error", "HTTP 401 plain-text auth error preserved without JSON misreporting"; ..
+             "http_403_empty", "HTTP 403", "values", "HTTP 403 empty body returns auth error cleanly"; ..
+             "http_429_html", "HTTP 429", "JSON error", "HTTP 429 HTML response returns rate-limit error cleanly"; ..
+             "http_500_html", "HTTP 500", "values", "HTTP 500 HTML response returns server error cleanly"; ..
+             "http_503_json_no_status", "HTTP 503", "values", "HTTP 503 JSON without status field reports HTTP 503 (not missing values)"; ..
+             "http_503_struct_no_status", "HTTP 503", "values", "HTTP 503 decoded struct reports HTTP 503 cleanly"; ..
+             "http_200_struct_err429", "HTTP 429", "values", "HTTP 200 JSON error struct maps to sanitized HTTP 429 error"; ..
+             "http_200_bad_json", "JSON error", "values", "HTTP 200 malformed JSON reports parse failure cleanly"; ..
+             "http_200_no_values", "values", "HTTP 401", "HTTP 200 JSON missing values reports missing values error"; ..
+             "http_500_trunc_key", "HTTP 500", "TD_UNIT", "HTTP 500 redacts key before 200-char truncation (no partial key leak)"; ..
+             "http_503_struct_err_empty", "HTTP 503", "Unknown field", "HTTP 503 error struct without message fails safely without field error"; ..
+             "http_200_struct_err_no_msg", "HTTP 403", "Unknown field", "HTTP 200 status:error struct without message maps cleanly to HTTP 403"; ..
+             "http_502_struct_wrong_types", "HTTP 502", "values", "HTTP 502 struct with wrongly typed message/error fails safely"; ..
+             "http_200_struct_wrong_error_types", "HTTP 401", "Unknown field", "HTTP 200 error struct with string code and array message fails cleanly"; ..
+             "timeout_err", "network error", "values", "Timeout failure raises sanitized Market data network error"];
+
+for ri = 1:size(reg_cases, 1)
+    hg_mode = reg_cases(ri, 1);
+    exp_sub = reg_cases(ri, 2);
+    forbid_sub = reg_cases(ri, 3);
+    desc_r = reg_cases(ri, 4);
+    caught_r = %f; msg_r = "";
+    try
+        mda_fetch_market_data(reg_sym, reg_exch, 120, %t, cfg_reg);
+    catch
+        caught_r = %t;
+        msg_r = strcat(lasterror(), " ");
+    end
+    assert_true(caught_r & strindex(msg_r, exp_sub) <> [] & strindex(msg_r, forbid_sub) == [] & ..
+                strindex(msg_r, "TD_UNIT_HDR_KEY_99") == [] & ~isfile(reg_cache_p), desc_r);
+end
+
+// Verify clean HTTP 200 (both string JSON and pre-decoded struct) succeeds for matching symbol/exchange and writes valid cache
+reg_ok_cache_p = mda_cache_path("INFY", "NSE", 120);
+if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
+hg_mode = "ok";
+d_reg_ok = mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_reg);
+assert_true(d_reg_ok.n == 65 & d_reg_ok.source_mode == "LIVE_MARKET" & isfile(reg_ok_cache_p), ..
+            "HTTP 200 valid JSON string fetch succeeds after error checks and writes cache");
+if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
+
+hg_mode = "http_200_struct_ok";
+d_reg_st = mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_reg);
+assert_true(d_reg_st.n == 65 & d_reg_st.source_mode == "LIVE_MARKET" & isfile(reg_ok_cache_p), ..
+            "HTTP 200 pre-decoded struct fetch succeeds cleanly without type errors");
+if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
+
+hg_mode = "http_200_struct_no_status";
+d_reg_nost = mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_reg);
+assert_true(d_reg_nost.n == 65 & d_reg_nost.source_mode == "LIVE_MARKET" & isfile(reg_ok_cache_p), ..
+            "HTTP 200 valid struct without status field parses and caches cleanly");
+if isfile(reg_ok_cache_p) then mdelete(reg_ok_cache_p); end
+
+hg_mode = "http_200_wrong_status_and_meta";
+badmeta_caught = %f;
+try
+    mda_fetch_market_data("INFY", "NSE", 120, %t, cfg_reg);
+catch
+    badmeta_caught = %t;
+end
+assert_true(badmeta_caught & ~isfile(reg_ok_cache_p), ..
+            "HTTP 200 valid struct with non-struct meta is rejected fail-closed without caching");
+
+clear http_get;
+exec(adapter_path, -1);
+
 if orig_env_12 <> "" then setenv("TWELVE_DATA_API_KEY", orig_env_12); end
 
 

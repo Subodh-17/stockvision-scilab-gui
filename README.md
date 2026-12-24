@@ -136,7 +136,7 @@ Settings: 80/20 split, AR lookback 10, ES alpha 0.3 / beta 0.1, 5 folds. Lower R
 # 11. Limitations
 
 - Real market data feeds (Twelve Data free tier) provide 15-minute delayed or end-of-day daily bars (8 API credits/min). Prepackaged offline mock feeds and synthetic benchmarks are provided for offline testing. Live external API requests to Twelve Data (`api.twelvedata.com`) and Google Gemini (`generativelanguage.googleapis.com`) are **not** executed by the offline verification suites (verified via mocked transports and `127.0.0.1` loopback HTTP tests). Educational research tool, **not investment advice**.
-- Twelve Data authentication still passes `&apikey=` in the query string of native `http_get(url)` (open security follow-up documented in `reports/audit/TWELVE_DATA_CONFIGURATION_FIX.md`); Google Gemini Mode B uses native `http_post` with the `x-goog-api-key` header.
+- Both external HTTP integrations pass credentials strictly in HTTP headers (`Authorization: apikey` for Twelve Data via native `http_get` with trusted host allowlist `https://api.twelvedata.com`, and `x-goog-api-key` for Google Gemini Mode B via native `http_post`); no API keys are placed in URL query strings.
 - One fixed train/test split for the headline metrics; walk-forward uses five folds on 300 rows (automatic reduction when shorter).
 - The AR lookback and ES alpha/beta are user-chosen or fixed, not tuned; LR uses all 12 features with no regularization; Ridge L2 uses fixed $\lambda = 1.0$.
 - The backtest covers a short window (typically 60 days), is long/cash only, and omits bid/ask spread, partial fills, intraday moves and market impact. Annualized figures from short windows are extrapolations.
@@ -213,7 +213,7 @@ To fetch live daily OHLCV bars from Twelve Data (US stocks like `AAPL`, `MSFT` a
    - **Bash/Linux:** `export TWELVE_DATA_API_KEY="YOUR_ACTUAL_TWELVE_DATA_API_KEY"`
 5. **AI Insights Mode B (Optional Google Gemini API):**
    Copy `config/ai_config.json.example` to `config/ai_config.json` (gitignored) or set `STOCKVISION_AI_KEY` / `GEMINI_API_KEY`. Mode B uses native Scilab `http_post` with header-based `x-goog-api-key` authentication (never OS shell args or `?key=` URL params) and falls back cleanly to Mode A (deterministic offline quantitative briefing) if unconfigured or unreachable.
-6. **Offline Mode:** If neither API key is configured, StockVision runs seamlessly in 100% offline mode with bundled synthetic datasets (`Tech Growth`, `Blue Chip`, `Volatile`), offline mock market fixtures (`Mock AAPL`, `Mock INFY`), and Mode A deterministic briefings. Clicking **Fetch Live** without a valid key (or with malformed config JSON) displays specific configuration diagnostics in the status bar and Info panel without popping up blocking modal dialogs or altering loaded offline data. *(Security note: migrating Twelve Data `http_get` from `?apikey=` query string to an HTTP `Authorization: apikey` header remains an open follow-up in `reports/audit/TWELVE_DATA_CONFIGURATION_FIX.md`.)*
+6. **Offline Mode:** If neither API key is configured, StockVision runs seamlessly in 100% offline mode with bundled synthetic datasets (`Tech Growth`, `Blue Chip`, `Volatile`), offline mock market fixtures (`Mock AAPL`, `Mock INFY`), and Mode A deterministic briefings. Clicking **Fetch Live** without a valid key (or with malformed config JSON) displays specific configuration diagnostics in the status bar and Info panel without popping up blocking modal dialogs or altering loaded offline data. Both Twelve Data (`Authorization: apikey` header) and Gemini (`x-goog-api-key` header) keep credentials out of request URLs and mask any error output.
 
 
 # 14. Expected outputs
@@ -227,10 +227,10 @@ To fetch live daily OHLCV bars from Twelve Data (US stocks like `AAPL`, `MSFT` a
 - **Phase 3 Explanation Assistant suite (`test_explanation_engine.sce`): 101 checks, 0 failures** verifying structured snapshots, disagreement metrics, prompt grounding, native `http_post` + `x-goog-api-key` header transport, `follow=%f`/`verbose=%f` flags, Mode A fallback, and redaction (offline/mocked transport; loopback verified separately; live Google Gemini HTTP calls not executed).
 - **Phase 2 Ridge Forecasting & Validation suite (`test_forecasting_phase2.sce`): 93 checks, 0 failures** verifying 13 features, anti-leakage invariants, Tikhonov conditioning, leverage-adjusted intervals, 5-model comparison, 5-model walk-forward, and multi-market fixtures.
 - **GUI workflow test (`test_gui_workflow.sce`): 79 checks, 0 failures**, driving live `uicontrol` callbacks, mocked market-data fetch, non-disruptive config diagnostics, AI Mode B call isolation, tab switching, and single-window graphics contexts.
-- **Phase 5 Statistical Integrity suite (`test_statistical_integrity_phase5.sce`): 54 checks, 0 failures** verifying target alignment, AR lag indexing, independent metric hand-recomputation ($10^{-12}$), and backtest friction.
-- **Unit test suite total: 827 verified assertions (0 failures) across 6 independent suites.**
+- **Phase 5 Statistical Integrity suite (`test_statistical_integrity_phase5.sce`):** **54 checks, 0 failures** with local cached market data present; **52 passed, 0 failed, 2 skipped** on a freshly cloned cacheless checkout (`AAPL` cache checks cleanly skip when `cache/` is absent).
+- **Unit test suite total:** **825 passed, 2 skipped, 0 failed** in clean-room checkout (**827 passed, 0 failed** with local `cache/` present) across 6 independent suites; permanent harnesses in `reports/audit/harness/` record `85/85` on `repro_gui.sce` and `128 passed, 4 known pre-existing F-6 failures, 2 skipped` on `repro_engine.sce` (see [`reports/audit/PUBLICATION_TEST_RESULTS.md`](reports/audit/PUBLICATION_TEST_RESULTS.md)).
 - **Dedicated benchmark workflow:** `run_reproducible_benchmark.sce` (**95 passed, 0 failed**, cached repo mode) and `tools/test_benchmark_nocache.sce` (**91 passed, 0 failed**, 5 offline datasets).
-- **Release gate verification (`tools/verify_e2e_release.sce`):** **54 passed, 0 failed, 0 skipped** in repository cached mode; **52 passed, 0 failed, 2 skipped** in clean-room (`STOCKVISION_NO_CACHE=1`) mode.
+- **Release gate verification (`tools/verify_e2e_release.sce`):** **54 passed, 0 failed, 0 skipped** in cached mode; **52 passed, 0 failed, 2 skipped** in clean-room (`STOCKVISION_NO_CACHE=1`) mode.
 - Determinism: Repeated identical runs produce bit-for-bit identical predictions, offline explanations, and equity curves (`norm == 0`).
 
 # 16. Changes based on hackathon feedback & V3 engineering
@@ -284,7 +284,7 @@ To fetch live daily OHLCV bars from Twelve Data (US stocks like `AAPL`, `MSFT` a
     - **Canonical Benchmark Exports:** Saved `benchmark_summary.csv`, `benchmark_detailed_folds.csv`, and `benchmark_report.txt` in `06_Sample_Outputs/benchmarks/`.
     - **GUI Polish & Native Menu Bar:** Added native desktop `Analysis` menu, currency-aware y-axis labels on the equity chart, active symbol edit feedback, and verified single-figure UI stability.
     - **Automated Windows Screenshot Capture:** Updated `tools/capture_screens.sce` to use native Scilab `xs2png()`, producing genuine application screenshots for all primary workflows.
-    - **Clean Release Packaging:** Created distribution archive `StockVision_Release_Package_V3.zip` with zero leakage of private keys, cache files, or git metadata.
+    - **Clean Release Packaging:** Created external distribution archive `StockVision_Release_Package_V3.zip` (not tracked on `main`) with zero leakage of private keys, cache files, or git metadata.
     - **Release Package Documentation:** Authored `PHASE6_RELEASE_PACKAGE.md`.
 
 # 17. Files
@@ -301,6 +301,9 @@ To fetch live daily OHLCV bars from Twelve Data (US stocks like `AAPL`, `MSFT` a
                                 fixtures/mock_gemini_response.json
 PHASE1_PRODUCTION_READINESS_AUDIT.md  PHASE2_FORECASTING_VALIDATION.md  PHASE3_AI_EXPLANATION_VALIDATION.md
 PHASE4_RELEASE_READINESS_AUDIT.md  PHASE5_STATISTICAL_INTEGRITY_AUDIT.md  PHASE6_RELEASE_PACKAGE.md
+PHASE7_INDEPENDENT_RELEASE_AUDIT.md  PHASE8_RELEASE_REMEDIATION_REPORT.md
+PHASE8_1_FINAL_REVIEW.md  PHASE8_2_FINAL_RELEASE_REVIEW.md  CURRENT_STATUS.md
+reports/audit/  PUBLICATION_TEST_RESULTS.md  harness/ (repro_gui.sce, repro_engine.sce, ...)
 02_Documentation/  StockVision_README.pdf  StockVision_Project_Report.pdf  source/
 03_Demo_Video/  Scilab_demo_video.mp4  05_GUI_Screenshots/  06_Sample_Outputs/
 config/  market_data_config.json.example  ai_config.json.example
@@ -308,6 +311,7 @@ config/  market_data_config.json.example  ai_config.json.example
 
 `sample_data/messy_demo_data_quality.csv` is a new demo file (118 usable rows, newest-first, one missing value, one impossible bar) used to show the data-quality counters; the three original datasets are unchanged. `tools/` holds the scripts used to capture the screenshots and demo video.
 
-# 18. License
+# 18. Contributing & License
 
-MIT (see `LICENSE`) -- Copyright (c) 2026 Subodh Shivmurti Bansode.
+- **License:** MIT (see [`LICENSE`](LICENSE)) -- Copyright (c) 2026 Subodh Shivmurti Bansode.
+- **Contributing:** Run the 6 headless Scilab test suites (plus `tools/test_benchmark_nocache.sce` and `tools/verify_e2e_release.sce`) before opening a pull request.
