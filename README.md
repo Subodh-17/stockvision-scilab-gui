@@ -1,6 +1,6 @@
 ---
 title: "StockVision V3 - Quantitative Research & Forecasting Terminal"
-subtitle: "README (V3) | Scilab GUIVerse Hackathon"
+subtitle: "README (V3) | Quantitative Research & Forecasting Terminal"
 ---
 
 I built StockVision as an interactive Scilab desktop application for stock-market analysis, forecasting, model comparison, validation and backtesting. Version 3 elevates it into a **quantitative research and forecasting terminal**: controls, embedded charts, data-quality anomaly flags, approximate 95% prediction ranges, dynamic quantitative research commentary, multi-fold walk-forward validation, and an illustrative backtest with realistic execution lag, slippage, and exposure metrics—all inside a single integrated window.
@@ -240,7 +240,7 @@ To fetch live daily OHLCV bars from Twelve Data (US stocks like `AAPL`, `MSFT` a
 - **Release gate verification (`tools/verify_e2e_release.sce`):** **54 passed, 0 failed, 0 skipped** in cached mode; **52 passed, 0 failed, 2 skipped** in clean-room (`STOCKVISION_NO_CACHE=1`) mode.
 - Determinism: Repeated identical runs produce bit-for-bit identical predictions, offline explanations, and equity curves (`norm == 0`).
 
-# 16. Changes based on hackathon feedback & V3 engineering
+# 16. V3 Engineering & Iterative Improvements
 
 1. **Integrated dashboard.** Plots and results used to open in separate windows. All three charts and every result panel are now embedded in the main window; no separate chart window is opened.
 2. **Concise code comments.** Verbose comment blocks were substantially reduced and replaced with short purpose and assumption notes.

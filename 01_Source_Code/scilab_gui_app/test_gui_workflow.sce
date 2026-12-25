@@ -219,6 +219,7 @@ thr_txt = "  (BUY >= 0.50%, SELL <= -0.50%)";
 ck(strindex(to_html_lines("Signal:           BUY" + thr_txt), "color:#057a28") <> [], "signal colour: BUY is green");
 ck(strindex(to_html_lines("Signal:           SELL" + thr_txt), "color:#c52222") <> [], "signal colour: SELL is red");
 ck(strindex(to_html_lines("Signal:           HOLD" + thr_txt), "color:#b45309") <> [], "signal colour: HOLD is amber");
+ck(strindex(to_html_lines("Signal:"), "color:#b45309") <> [] & strindex(to_html_lines("Signal:   "), "color:#b45309") <> [], "signal colour: bare Signal: line does not crash and uses amber");
 ck(strindex(to_html_lines("Model status:     WALK-FORWARD DONE"), "color:") == [], "model status is not coloured as a success");
 
 // 5. BUG-09 GUI: Impossible AR(60) on 120-row dataset fails cleanly without crashing or false WALK-FORWARD DONE label or LR contamination

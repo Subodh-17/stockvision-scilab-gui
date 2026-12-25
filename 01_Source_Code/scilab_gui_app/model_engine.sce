@@ -1331,8 +1331,17 @@ function iv = calibrated_interval(errors, fitted_half)
     // ceil(0.95*(m+1))-th smallest absolute error (split conformal). That rank needs m >= 19; with
     // fewer errors the wider of the fitted width and the largest error is kept, uncalibrated.
     // check_hits/check_days: each later day judged with the width its earlier days alone would give.
-    e = abs(errors(:)); m = size(e, "*"); MIN_ERRORS = 19;
-    iv = struct("half", max([fitted_half; e]), "calibrated", m >= MIN_ERRORS, "check_hits", 0, "check_days", 0);
+    e = abs(errors(:));
+    e = e(~isnan(e) & ~isinf(e));
+    m = size(e, "*"); MIN_ERRORS = 19;
+    base = fitted_half;
+    if isnan(base) | isinf(base) then base = 0; end
+    if m == 0 then
+        fallback = base;
+    else
+        fallback = max([base; e]);
+    end
+    iv = struct("half", fallback, "calibrated", m >= MIN_ERRORS, "check_hits", 0, "check_days", 0);
     if ~iv.calibrated then return; end
     for j = MIN_ERRORS+1:m+1
         past = gsort(e(1:j-1), "g", "i");

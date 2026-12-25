@@ -148,7 +148,9 @@ function out = to_html_lines(lines)
         end
         col = ""; is_bold = %f;
         if part(raw, 1:7) == "Signal:" then
-            words = tokens(raw, " "); action = words(2);
+            words = tokens(raw, " ");
+            action = "";
+            if size(words, "*") >= 2 then action = words(2); end
             if action == "BUY" then col = "#057a28"; is_bold = %t;
             elseif action == "SELL" then col = "#c52222"; is_bold = %t;
             else col = "#b45309"; is_bold = %t; end

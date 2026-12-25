@@ -1212,6 +1212,12 @@ iv_up = calibrated_interval((1:39)', 0.5);
 check(iv_up.check_days == 20 & iv_up.check_hits == 0, "calibrated_interval: the check never uses the day it judges or later days");
 iv_18 = calibrated_interval((1:18)', 0.5); iv_18w = calibrated_interval((1:18)', 50);
 check(~iv_18.calibrated & iv_18.half == 18 & iv_18w.half == 50, "calibrated_interval: short history keeps the wider of the fitted width and the largest miss");
+iv_nf = calibrated_interval([(1:19)'; %nan; %inf; -%inf], 0.5);
+check(iv_nf.calibrated & iv_nf.half == 19 & iv_nf.check_days == 0, "calibrated_interval: non-finite errors are ignored");
+iv_nf2 = calibrated_interval([(1:39)'; %nan; %inf], 0.5);
+check(iv_nf2.calibrated & iv_nf2.half == 38 & iv_nf2.check_days == 20, "calibrated_interval: non-finite errors do not poison quantile");
+iv_nfa = calibrated_interval([%nan; %inf; -%inf], 0.5);
+check(~iv_nfa.calibrated & iv_nfa.half == 0.5 & iv_nfa.check_days == 0, "calibrated_interval: all non-finite errors fall back cleanly");
 check(strindex(blob_lr, "first " + string(r_lr3.split_cal) + " of " + string(r_lr3.split_cal + r_lr3.n_test) + " rows; not refitted") <> [], ..
       "format_model_results: says which rows trained the forecast");
 

@@ -1,13 +1,13 @@
 ---
 title: "StockVision - Problem Statement"
-subtitle: "Problem Statement (V3) | Scilab GUIVerse Hackathon"
+subtitle: "Problem Statement (V3) | Quantitative Research & Forecasting Terminal"
 ---
 
 # 1. The problem
 
 I saw a gap between introductory Scilab examples and an interactive application that lets a learner explore a realistic predictive workflow. Stock-price prediction is often presented as a black box: data goes in and a number comes out, while the user has little chance to see how modelling choices, training history, validation design and trading assumptions change the answer - or whether the model beats a trivial guess at all.
 
-Stock-market modelling naturally combines data visualization, forecasting, comparison, validation and decision-oriented analysis in one GUI workflow, which fits the hackathon's focus on original, interactive Scilab applications.
+Stock-market modelling naturally combines data visualization, forecasting, comparison, validation and decision-oriented analysis in one GUI workflow, making it a strong fit for an original, interactive Scilab application.
 
 # 2. The gap I wanted to fill
 
