@@ -87,7 +87,7 @@ invested, so it only copied buy and hold.
 - Model settings are fixed or chosen by the user, not tuned.
 - The forecast models are fitted on the training rows and not fitted again on the newest ones.
 - Live calls to Twelve Data and Gemini are not part of the tests, which use fixed replies and a local server.
-- The files in `06_Sample_Outputs/benchmarks/`, the screenshots and the demo video are older than the current version.
+- The files in `06_Sample_Outputs/benchmarks/` and the demo video are older than the current version. The screenshots in `05_GUI_Screenshots` are current.
 
 ## Code
 

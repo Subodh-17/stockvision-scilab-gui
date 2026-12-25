@@ -9,7 +9,7 @@
 //   01_Main_Analysis_Screen.png         Volatile Stock (synthetic), Ridge L2 95% PI
 //   02_Five_Model_Comparison.png        5-model comparison table & grouped chart
 //   03_Data_Quality_Provenance.png      Data Quality tab (provenance & flags)
-//   04_AI_Insights_Offline_Mode.png     AI Insights tab (Mode A offline briefing)
+//   04_AI_Insights_Offline_Mode.png     Explanation tab (offline text from fixed rules)
 //   05_Representative_Export_Report.png Backtest equity curve & Assumptions tab
 //   06_Model_Comparison_Integrated.png  LR selected w/ 5-model cmp & Interpretation tab
 //   07_Backtest_Integrated.png          Tech Growth (synthetic), AR(10) + Backtest
@@ -83,11 +83,11 @@ capture("02_Five_Model_Comparison.png", "Shot 2: 5-Model Comparison (Naive, LR, 
 show_info_tab("dq");
 capture("03_Data_Quality_Provenance.png", "Shot 3: Data Quality & Provenance Tab");
 
-// --- Shot 4: AI Insights Tab (Offline Deterministic Mode A) ---
+// --- Shot 4: Explanation tab (offline) ---
 set(gui.ai_mode_popup, "value", 1); on_ai_mode_changed();
 on_explain();
 show_info_tab("ai");
-capture("04_AI_Insights_Offline_Mode.png", "Shot 4: AI Insights Tab (Mode A Offline)");
+capture("04_AI_Insights_Offline_Mode.png", "Shot 4: Explanation tab (offline)");
 
 // --- Shot 5: Backtest Equity Curve & Assumptions Tab ---
 on_run_backtest();

@@ -98,11 +98,11 @@ Use a window of about 1500 x 980 and the Tech Growth dataset unless stated. Capt
 
 | File | Steps |
 |---|---|
-| 01_Main_GUI.png | Launch; capture before clicking anything. |
-| 02_Data_Quality.png | File > Load Custom CSV > `messy_demo_data_quality.csv`; Data Quality tab. |
-| 03_Linear_Regression_Integrated.png | Reset; model = Linear Regression; Run Analysis. |
-| 04_AR_Time_Series_Integrated.png | Model = AR Time-Series; Run Analysis. |
-| 05_Exponential_Smoothing_Integrated.png | Model = Exponential Smoothing; Run Analysis. |
+| 01_Main_Analysis_Screen.png | Dataset = Volatile; Run Analysis. |
+| 02_Five_Model_Comparison.png | Compare Models. |
+| 03_Data_Quality_Provenance.png | File > Load Custom CSV > `messy_demo_data_quality.csv`; Data Quality tab. |
+| 04_AI_Insights_Offline_Mode.png | Explanation tab with the online option off. |
+| 05_Representative_Export_Report.png | Run Backtest; Assumptions tab. |
 | 06_Model_Comparison_Integrated.png | Reset; Compare Models. |
 | 07_Backtest_Integrated.png | Reset; Run Analysis; Run Backtest. |
 | 08_Walk_Forward_Validation.png | Reset; dataset = Volatile; folds = 6; Walk Forward Validation. |
