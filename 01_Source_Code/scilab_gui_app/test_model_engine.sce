@@ -388,48 +388,39 @@ check(~isnan(wild_ar_eval.rmse) & ~isinf(wild_ar_eval.rmse), ..
       "fit_ar_model: the same extremely volatile synthetic series fits without NaN/Inf");
 
 // ---------------------------------------------------------------------------
-// Test 7: run_backtest -- hand-verified scenarios (one-day execution lag).
+// Test 7: run_backtest -- hand-verified scenarios. The forecast of day i trades at
+// the close of day i-1 and earns day i's return.
 // ---------------------------------------------------------------------------
 
-// 7a. A SELL the day BEFORE a crash avoids it; a signal on the crash day
-// itself must not (direct test of the execution lag).
+// 7a. The forecasts call the rise and the crash: BUY at 100, SELL at 105.
 actual_avoid = [100; 105; 105; 80];
-pred_avoid   = [%nan; 104; 95; 70];   // day2: +4%->BUY. day3: -9.5%->SELL (one day before the crash)
+pred_avoid   = [%nan; 104; 95; 70];
 bt = run_backtest(actual_avoid, pred_avoid, 0.5, -0.5, 1000);
-check(abs(bt.strategy_final - 1000) < 1e-6, ..
-      "run_backtest: a SELL signal one day ahead of a crash avoids it entirely -- ends flat at 1000");
-check(abs(bt.buyhold_final - 800) < 1e-6, ..
-      "run_backtest: buy-and-hold takes the full crash -- ends at exactly 800");
-check(bt.strategy_final > bt.buyhold_final, ..
-      "run_backtest: strategy beats buy-and-hold when it sells one day ahead of a drop");
-check(bt.n_trades == 2, "run_backtest: exactly 2 trades (one BUY, one SELL) in the avoidance scenario");
-check(bt.n_completed_trades == 1, "run_backtest: exactly 1 completed round-trip trade");
-check(bt.win_rate_pct == 0, ..
-      "run_backtest: the one completed trade had exactly 0% P&L -- not counted as a win");
+check(abs(bt.strategy_final - 1050) < 1e-6, "run_backtest: BUY at 100 and SELL at 105 ends at exactly 1050");
+check(abs(bt.buyhold_final - 800) < 1e-6, "run_backtest: buy-and-hold takes the full crash -- ends at exactly 800");
+check(bt.n_trades == 2 & bt.n_completed_trades == 1, "run_backtest: one BUY and one SELL make one round trip");
+check(bt.trade_entry(1) == 1 & bt.trade_exit(1) == 2, "run_backtest: trades are booked on the day before the forecast day");
+check(bt.win_rate_pct == 100, "run_backtest: the +5% round trip is a win");
 
-// 7a-lag. The SAME crash, but the SELL signal only fires ON the crash day
-// (no one-day head start) -- with the execution lag now enforced, the
-// strategy can no longer dodge a move it only learns about as it happens.
-actual_crash = [100; 105; 80];
-pred_crash   = [%nan; 104; 95];
-bt_lag = run_backtest(actual_crash, pred_crash, 0.5, -0.5, 1000);
-check(bt_lag.strategy_final < bt.strategy_final, ..
-      "run_backtest: a same-day signal can no longer capture a return that already happened " + ..
-      "(regression test for the look-ahead/timing-bias fix)");
-check(abs(bt_lag.strategy_final - 1000*(105/105)*(1 - 0.238095238)) < 1e-4, ..
-      "run_backtest: same-day-signal scenario matches the exact lagged-execution arithmetic");
+// 7a-2. A wrong forecast pays for it, and the outcome never changes the decision.
+bt_wrong = run_backtest([100; 105; 80], [%nan; 104; 110], 0.5, -0.5, 1000);
+check(abs(bt_wrong.strategy_final - 800) < 1e-6, "run_backtest: a BUY forecast before a crash takes the whole crash");
+bt_other = run_backtest([100; 105; 200], [%nan; 104; 110], 0.5, -0.5, 1000);
+check(and(bt_other.position == bt_wrong.position) & bt_other.n_trades == bt_wrong.n_trades, ..
+      "run_backtest: no look-ahead -- changing only the real close of the predicted day leaves every decision the same");
 
-// 7b. A BUY on day 2 with the entry lag misses the day1->day2 move, so the
-// strategy ends strictly below buy-and-hold by exactly that missed leg.
+// 7a-3. A perfect forecast must earn every rise and miss every fall.
+real_px = load_dataset("sample_data/volatile_stock.csv"); real_px = real_px.close;
+bt_perfect = run_backtest(real_px, real_px, 0, 0, 1000);
+check(abs(bt_perfect.strategy_final - 1000 * prod(max(1, real_px(2:$) ./ real_px(1:$-1)))) < 1e-6 * bt_perfect.strategy_final, ..
+      "run_backtest: a perfect forecast earns exactly the product of all rising days");
+check(bt_perfect.strategy_final > bt_perfect.buyhold_final & bt_perfect.max_drawdown_pct < 1e-9, ..
+      "run_backtest: a perfect forecast beats buy-and-hold and never draws down");
+
+// 7b. Always BUY: invested from the first close, so identical to buy-and-hold.
 actual_up = [100; 102; 104; 106; 108];
-pred_up   = [%nan; 103; 105; 107; 109];   // consistently signals BUY, never SELL
-bt2 = run_backtest(actual_up, pred_up, 0.5, -0.5, 1000);
-expected_strategy_final = 1000 * actual_up($) / actual_up(2);
-check(abs(bt2.strategy_final - expected_strategy_final) < 1e-6, ..
-      "run_backtest: entry lag means the strategy tracks price growth starting AFTER entry, exactly");
-check(bt2.strategy_final < bt2.buyhold_final, ..
-      "run_backtest: entry lag means staying invested from day 2 still slightly underperforms " + ..
-      "true buy-and-hold (which was invested from day 1)");
+bt2 = run_backtest(actual_up, [%nan; 103; 105; 107; 109], 0.5, -0.5, 1000);
+check(and(abs(bt2.strategy_value - bt2.buyhold_value) < 1e-9), "run_backtest: always-BUY equals buy-and-hold day by day");
 
 // 7c. All predictions inside the HOLD band -> never enters the market ->
 // strategy value stays flat at starting capital regardless of what the
@@ -441,6 +432,13 @@ check(bt3.strategy_final == 1000, "run_backtest: all-HOLD signals -> strategy ne
 check(bt3.n_trades == 0, "run_backtest: all-HOLD signals -> zero trades");
 check(bt3.buyhold_final <> 1000, "run_backtest: buy-and-hold still moves with the (choppy) market");
 check(isnan(bt3.win_rate_pct), "run_backtest: win rate is NaN (undefined), not 0, with zero completed trades");
+
+// 7c-2. A model that is no better than the naive guess gives no signal.
+sg = generate_signal(100, 103, 0.5, -0.5, 1.02); check(sg.action == "NO SIGNAL", "signal: model worse than naive -> NO SIGNAL");
+sg = generate_signal(100, 103, 0.5, -0.5, 1); check(sg.action == "NO SIGNAL", "signal: model equal to naive -> NO SIGNAL");
+sg = generate_signal(100, 103, 0.5, -0.5, 0.9); check(sg.action == "BUY", "signal: model better than naive -> BUY");
+sg = generate_signal(100, 97, 0.5, -0.5, 0.9); check(sg.action == "SELL", "signal: model better than naive -> SELL");
+sg = generate_signal(100, 97, 0.5, -0.5); check(sg.action == "SELL", "signal: without a skill value the thresholds decide");
 
 // 7d. Edge case: a single-row series can't generate any signal (need i-1) --
 // must not crash, and must just return the starting capital unchanged.
@@ -464,7 +462,7 @@ check(bt5.max_drawdown_pct >= 0 & bt5.max_drawdown_pct <= 100, ..
 
 // 7f. Transaction costs must actually reduce the strategy's ending value.
 bt_cost = run_backtest(actual_avoid, pred_avoid, 0.5, -0.5, 1000, 1, 0);   // 1% cost per trade
-check(abs(bt_cost.strategy_final - 980.1) < 1e-6, ..
+check(abs(bt_cost.strategy_final - 1050*0.99^2) < 1e-6, ..
       "run_backtest: 1%% transaction cost on 2 trades matches the exact expected arithmetic");
 check(bt_cost.strategy_final < bt.strategy_final, ..
       "run_backtest: transaction costs reduce the ending value versus the zero-cost run");
@@ -475,12 +473,12 @@ check(abs(bt_cost.starting_capital - 1000) < 1e-9, ..
 
 // 7f2. Slippage must reduce value on its own and add to transaction cost.
 bt_slip = run_backtest(actual_avoid, pred_avoid, 0.5, -0.5, 1000, 0, 1);   // 0%% txn cost, 1%% slippage only
-check(abs(bt_slip.strategy_final - 980.1) < 1e-6, ..
+check(abs(bt_slip.strategy_final - 1050*0.99^2) < 1e-6, ..
       "run_backtest: slippage ALONE (zero transaction cost) reduces the ending value identically to " + ..
       "an equivalent 1%% transaction cost -- confirms slippage_pct is genuinely applied, not just accepted");
 
 bt_both = run_backtest(actual_avoid, pred_avoid, 0.5, -0.5, 1000, 0.5, 0.5);   // 0.5%%+0.5%% = 1%% combined
-check(abs(bt_both.strategy_final - 980.1) < 1e-6, ..
+check(abs(bt_both.strategy_final - 1050*0.99^2) < 1e-6, ..
       "run_backtest: transaction cost and slippage combine additively (0.5%%+0.5%%), matching the " + ..
       "single-1%%-cost result exactly");
 
@@ -509,8 +507,8 @@ check(abs(bt_risk.volatility_pct_annualized - expected_vol) < 1e-6, ..
 
 // 7h. Win rate verified against a hand-built scenario with a KNOWN mix of
 // winning and losing trades: 2 profitable round-trips + 1 losing one.
-actual_wr = [100; 90; 130; 130; 150; 150; 80; 100];
-pred_wr   = [%nan; 110; 80; 145; 120; 165; 140; 80.2];
+actual_wr = [100; 120; 110; 100; 130; 143; 150; 150];
+pred_wr   = [%nan; 110; 100; 115; 95; 140; 130; 150];   // 100->120, 110->100, 130->143
 bt_wr = run_backtest(actual_wr, pred_wr, 0.5, -0.5, 1000);
 check(bt_wr.n_completed_trades == 3, "run_backtest: win-rate scenario produces exactly 3 completed round-trip trades");
 check(abs(bt_wr.win_rate_pct - 2/3*100) < 1e-6, ..
@@ -986,14 +984,13 @@ end
 check(caught, "walk-forward: a dataset too small for even one fold is rejected, never faked");
 
 // ---------------------------------------------------------------------------
-// Test 18: backtest rigor -- lag, costs, slippage, buy & hold, trades
+// Test 18: backtest rigor -- timing, costs, slippage, buy & hold, trades
 // ---------------------------------------------------------------------------
-// Signal on day 2 (forecast +5% vs day 1) trades at close of day 2 (price 100);
-// only the day 3 and day 4 returns (+10% each) are earned.
+// The forecast of day 2 (+5%) buys at the close of day 1 (price 100).
 ya = [100; 100; 110; 121]; yp = [100; 105; 110; 121];
 b0 = run_backtest(ya, yp, 0.5, -0.5, 100000, 0, 0);
-check(abs(b0.strategy_final - 100000 * 1.21) < 1e-6, "execution lag: a day-2 BUY earns only the day-3/day-4 returns");
-check(abs(b0.position(2) - 1) < 1e-12 & b0.n_trades == 1, "execution lag: position is held from the close of day 2");
+check(abs(b0.strategy_final - 100000 * 1.21) < 1e-6, "timing: a BUY for day 2 earns the returns of days 2 to 4");
+check(abs(b0.position(2) - 1) < 1e-12 & b0.n_trades == 1, "timing: the position covers day 2");
 b1 = run_backtest(ya, yp, 0.5, -0.5, 100000, 1, 0.5);
 check(abs(b1.strategy_final - 100000 * (1 - 0.015) * 1.21) < 1e-6, "costs: 1% cost + 0.5% slippage deduct exactly 1.5% on the BUY");
 check(b1.strategy_final < b0.strategy_final, "costs: costs lower the ending capital");

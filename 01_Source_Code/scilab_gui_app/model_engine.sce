@@ -1737,11 +1737,15 @@ endfunction
 // ---------------------------------------------------------------------------
 // 6. Signals and backtest
 // ---------------------------------------------------------------------------
-function signal = generate_signal(current_price, predicted_price, buy_threshold, sell_threshold)
+function signal = generate_signal(current_price, predicted_price, buy_threshold, sell_threshold, theil_u2)
     // BUY / SELL / HOLD from the predicted % change. SELL means "exit a long
-    // position": the app never shorts.
+    // position": the app never shorts. Optional theil_u2 = the model's test RMSE
+    // over the naive one: at 1 or more the model has shown no skill, so no signal.
+    if argn(2) < 5 then theil_u2 = %nan; end
     pct_change = (predicted_price - current_price) / current_price * 100;
-    if pct_change >= buy_threshold then
+    if theil_u2 >= 1 then
+        action = "NO SIGNAL";
+    elseif pct_change >= buy_threshold then
         action = "BUY";
     elseif pct_change <= sell_threshold then
         action = "SELL";
@@ -1809,10 +1813,11 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
     // Long-only, all-in/all-out simulation over the evaluation window.
     // y_pred(i) is the forecast of y_actual(i) made with data through i-1.
     //
-    // Timing: the signal at day i (forecast vs close(i-1)) trades at the
-    // close of day i and only exposes the portfolio to returns from day i+1.
-    // The loop books day i's return BEFORE deciding day i's signal, so a
-    // signal can never earn a return that already happened.
+    // Timing: the forecast of day i trades at the close of day i-1 and earns
+    // day i's return, the period it predicts. Only y_pred(i) and closes up to
+    // i-1 decide, never y_actual(i). position(i) = 1 if that return was earned.
+    // shortcut: assumes a fill at the same close the forecast uses; needs open
+    // prices in the result struct to trade at the next open instead.
     //
     // Costs: (transaction_cost_pct + slippage_pct)/100 of portfolio value is
     // deducted on every executed BUY and SELL. Buy & hold is invested from
@@ -1832,7 +1837,7 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
     n = size(y_actual, 1);
     strategy_value = zeros(n, 1);
     buyhold_value = zeros(n, 1);
-    position = zeros(n, 1);          // 1 if long after day i's trade
+    position = zeros(n, 1);
     in_position = %f;
     n_trades = 0;
     entry_price = %nan; entry_idx = 0;
@@ -1843,44 +1848,34 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
     buyhold_value(1) = starting_capital * (1 - cost_frac);
 
     for i = 2:n
-        day_return = (y_actual(i) - y_actual(i-1)) / y_actual(i-1);
-
-        if in_position then
-            strategy_value(i) = strategy_value(i-1) * (1 + day_return);
-        else
-            strategy_value(i) = strategy_value(i-1);
-        end
-        buyhold_value(i) = buyhold_value(i-1) * (1 + day_return);
-
         prev_price = y_actual(i-1);
         pct = (y_pred(i) - prev_price) / prev_price * 100;
-        if pct >= buy_threshold then
-            action = "BUY";
-        elseif pct <= sell_threshold then
-            action = "SELL";
-        else
-            action = "HOLD";
-        end
-
-        if action == "BUY" & ~in_position then
-            cost_amt = strategy_value(i) * cost_frac;
-            strategy_value(i) = strategy_value(i) - cost_amt;
+        if pct >= buy_threshold & ~in_position then
+            cost_amt = strategy_value(i-1) * cost_frac;
+            strategy_value(i-1) = strategy_value(i-1) - cost_amt;
             total_costs_paid = total_costs_paid + cost_amt;
             in_position = %t;
             n_trades = n_trades + 1;
-            entry_price = y_actual(i); entry_idx = i;
-        elseif action == "SELL" & in_position then
-            cost_amt = strategy_value(i) * cost_frac;
-            strategy_value(i) = strategy_value(i) - cost_amt;
+            entry_price = prev_price; entry_idx = i - 1;
+        elseif pct <= sell_threshold & in_position then
+            cost_amt = strategy_value(i-1) * cost_frac;
+            strategy_value(i-1) = strategy_value(i-1) - cost_amt;
             total_costs_paid = total_costs_paid + cost_amt;
             in_position = %f;
             n_trades = n_trades + 1;
-            g = (y_actual(i) - entry_price) / entry_price;
+            g = (prev_price - entry_price) / entry_price;
             trade_gross = [trade_gross; g];
             trade_net = [trade_net; (1 + g) * (1 - cost_frac)^2 - 1];   // entry + exit cost
-            trade_entry = [trade_entry; entry_idx]; trade_exit = [trade_exit; i];
+            trade_entry = [trade_entry; entry_idx]; trade_exit = [trade_exit; i - 1];
         end
-        if in_position then position(i) = 1; end
+
+        day_factor = y_actual(i) / prev_price;
+        buyhold_value(i) = buyhold_value(i-1) * day_factor;
+        strategy_value(i) = strategy_value(i-1);
+        if in_position then
+            strategy_value(i) = strategy_value(i) * day_factor;
+            position(i) = 1;
+        end
     end
 
     s_stats = equity_stats(strategy_value);
@@ -1957,7 +1952,6 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
     bt.slippage_pct = slippage_pct;
     bt.buy_threshold = buy_threshold; bt.sell_threshold = sell_threshold;
     bt.n_days = n_days;
-    bt.exec_lag_days = 1;
     bt.exposure_pct = exposure_pct;
     bt.total_costs_paid = total_costs_paid;
     bt.buyhold_costs_paid = buyhold_costs_paid;
@@ -2078,10 +2072,12 @@ function lines = format_model_results(r, naive_r, sig, validated)
     end
     theil_str = "n/a";
     if isfield(m, "theil_u2") then theil_str = fmt_num(m.theil_u2, 4) + "  (vs naive; 1 = same, lower is better)"; end
+    sig_note = "  (BUY >= " + fmt_num(sig.buy_thr, 2) + "%, SELL <= " + fmt_num(sig.sell_thr, 2) + "%)";
+    if sig.action == "NO SIGNAL" then sig_note = "  (no better than the naive guess)"; end
     lines = [lines; ..
         "Range check:      " + interval_check_text(r); ..
         "Current close:    " + fmt_num(sig.current_price, 2) + "  (" + fmt_signed_pct(sig.pct_change, 2) + " predicted)"; ..
-        "Signal:           " + sig.action + "  (BUY >= " + fmt_num(sig.buy_thr, 2) + "%, SELL <= " + fmt_num(sig.sell_thr, 2) + "%)"; ..
+        "Signal:           " + sig.action + sig_note; ..
         "Actual/Test RMSE: " + fmt_num(m.rmse, 4); ..
         "MAE:              " + fmt_num(m.mae, 4); ..
         "MAPE:             " + fmt_pct(m.mape, 3); ..
@@ -2276,9 +2272,10 @@ function lines = format_assumptions(p)
     lines = [ ..
         "Initial capital:  " + fmt_num(p.capital, 2); ..
         "Costs per trade:  " + fmt_num(p.cost, 3) + "% transaction + " + fmt_num(p.slip, 3) + "% slippage"; ..
-        "Signal lag:       signal uses data through close of day T;"; ..
-        "                  trade at close of T+1; first return"; ..
-        "                  earned is T+1 -> T+2 (no look-ahead)"; ..
+        "Timing:           forecast of day T+1 uses data through close T;"; ..
+        "                  trade at close T; the return earned is"; ..
+        "                  T -> T+1, the day that was forecast"; ..
+        "Fill price:       optimistic: assumes a trade at that same close"; ..
         "Position rule:    long-only, all-in/all-out; no shorting,"; ..
         "                  no leverage, no interest on cash"; ..
         "Entry/exit:       BUY if forecast >= " + fmt_signed_pct(p.buy, 2) + ", SELL if <= " + fmt_signed_pct(p.sell, 2); ..
@@ -2392,7 +2389,7 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
     // 5. Backtest context if available
     if typeof(bt) == "st" then
         lines = [lines; " "; "5. BACKTEST SUMMARY & IMPLEMENTATION REALISM:"];
-        lines = [lines; "   Simulated with 1-day execution lag, " + fmt_num(bt.transaction_cost_pct, 2) + "% cost, " + ..
+        lines = [lines; "   Each trade covers the day it forecasts and fills at the close; " + fmt_num(bt.transaction_cost_pct, 2) + "% cost, " + ..
                  fmt_num(bt.slippage_pct, 2) + "% slippage."];
         lines = [lines; "   Strategy return: " + fmt_signed_pct(bt.strategy_return_pct, 2) + ..
                  " vs Buy & Hold: " + fmt_signed_pct(bt.buyhold_return_pct, 2) + "."];
@@ -2833,7 +2830,7 @@ function rep = build_report_struct(label, data, cfg, model_key, with_backtest)
         error("build_report_struct: unknown model key [" + string(model_key) + "].");
     end
     r = cmp.results(k_idx(1));
-    sig = generate_signal(data.close($), r.next_price, cfg.buy, cfg.sell);
+    sig = generate_signal(data.close($), r.next_price, cfg.buy, cfg.sell, r.metrics.theil_u2);
     sig.current_price = data.close($); sig.buy_thr = cfg.buy; sig.sell_thr = cfg.sell;
     bt = [];
     if with_backtest then

@@ -399,13 +399,10 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         end
         snap.buy_threshold = buy_thr;
         snap.sell_threshold = sell_thr;
-        if snap.active_pct_change >= buy_thr then
-            snap.active_signal = "BUY";
-        elseif snap.active_pct_change <= sell_thr then
-            snap.active_signal = "SELL";
-        else
-            snap.active_signal = "HOLD";
-        end
+        u2 = %nan;
+        if isfield(analysis_res, "metrics") && isfield(analysis_res.metrics, "theil_u2") then u2 = analysis_res.metrics.theil_u2; end
+        sig = generate_signal(snap.last_close, analysis_res.next_price, buy_thr, sell_thr, u2);
+        snap.active_signal = sig.action;
 
         // Prediction intervals
         snap.active_ci_lo = analysis_res.ci_lo;
@@ -516,10 +513,8 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
                 wf_rmse_vec(i) = cmp_res.M(i, 6);
             end
             if snap.has_data & snap.last_close > 0 then
-                chg = (r_item.next_price - snap.last_close) / snap.last_close * 100.0;
-                if chg >= snap.buy_threshold then sigs(i) = "BUY";
-                elseif chg <= snap.sell_threshold then sigs(i) = "SELL";
-                else sigs(i) = "HOLD"; end
+                sig = generate_signal(snap.last_close, r_item.next_price, snap.buy_threshold, snap.sell_threshold, u2_vec(i));
+                sigs(i) = sig.action;
             end
         end
 
@@ -936,8 +931,8 @@ function lines = ee_generate_offline_explanation(snap)
         "  2. STATIONARITY ASSUMPTION: Models assume local stability of statistical moments."; ..
         "     Earnings announcements, macro interest rate shocks, and geopolitical events"; ..
         "     violate linear stationarity."; ..
-        "  3. COST REALISM: Modeled backtests assume " + ee_fmt_num(snap.transaction_cost_pct, 2) + "% fee + " + ..
-        ee_fmt_num(snap.slippage_pct, 2) + "% slippage. Illiquid stocks may experience higher drag."; ..
+        "  3. COSTS: A backtest uses the fee and slippage you set, and fills at the closing"; ..
+        "     price. Real fills are often worse, above all in thinly traded stocks."; ..
         "  4. EXOGENOUS INFORMATION: These statistical models do NOT incorporate corporate"; ..
         "     fundamentals, news sentiment, order book depth, or regulatory filings."];
     lines = [lines; ""];

@@ -184,10 +184,10 @@ All test suites were executed directly on **Windows Scilab 2026.1.0 CLI** (`C:\P
 
 | Test Suite File | Focus Area | Checks | Failures | Exit Code |
 | :--- | :--- | :---: | :---: | :---: |
-| [`test_model_engine.sce`](01_Source_Code/scilab_gui_app/test_model_engine.sce) | Core statistical models (LR, AR, ES, Naive), metrics, intervals, backtest, Theil U | 311 | 0 | 0 |
-| [`test_market_data_adapter.sce`](01_Source_Code/scilab_gui_app/test_market_data_adapter.sce) | Twelve Data API, caching TTL, error sanitization, US/Indian equity schemas | 70 | 0 | 0 |
-| [`test_gui_workflow.sce`](01_Source_Code/scilab_gui_app/test_gui_workflow.sce) | GUI widgets, callbacks, single-window invariant, tab switching, resets | 56 | 0 | 0 |
-| [`test_forecasting_phase2.sce`](01_Source_Code/scilab_gui_app/test_forecasting_phase2.sce) | **Phase 2 Ridge model, 13 features, anti-leakage, conditioning, 5-model comparison, 5-model walk-forward, multi-market verification, determinism** | **93** | **0** | **0** |
+| [`test_model_engine.sce`](../../01_Source_Code/scilab_gui_app/test_model_engine.sce) | Core statistical models (LR, AR, ES, Naive), metrics, intervals, backtest, Theil U | 311 | 0 | 0 |
+| [`test_market_data_adapter.sce`](../../01_Source_Code/scilab_gui_app/test_market_data_adapter.sce) | Twelve Data API, caching TTL, error sanitization, US/Indian equity schemas | 70 | 0 | 0 |
+| [`test_gui_workflow.sce`](../../01_Source_Code/scilab_gui_app/test_gui_workflow.sce) | GUI widgets, callbacks, single-window invariant, tab switching, resets | 56 | 0 | 0 |
+| [`test_forecasting_phase2.sce`](../../01_Source_Code/scilab_gui_app/test_forecasting_phase2.sce) | **Phase 2 Ridge model, 13 features, anti-leakage, conditioning, 5-model comparison, 5-model walk-forward, multi-market verification, determinism** | **93** | **0** | **0** |
 | **Combined Regression Suite** | **Full End-to-End System Verification** | **530** | **0** | **0** |
 
 ---

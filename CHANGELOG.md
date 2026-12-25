@@ -5,6 +5,10 @@ All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are docu
 ## [Unreleased]
 
 ### Fixed
+- **Backtest:** each trade now covers the day it forecasts. Before, it started one day later, when the forecast had already expired, so even a perfect forecast could lose money. A new test checks that a perfect forecast earns exactly every rising day. Trades fill at the closing price the forecast was made from, which is optimistic.
+- **Signal:** a model whose test error is not below the naive forecast now shows "NO SIGNAL" instead of BUY or SELL.
+- The "AI Insights" tab is now "Explanation": its text comes from fixed rules unless the user turns on Google Gemini.
+- Ten phase reports moved from the root to `reports/history/`, with a note that nobody outside the project checked them.
 - SELL is red and HOLD is amber in the results panel. Both were drawn in BUY green, because the colour rule matched the BUY threshold printed on the same line.
 - The panel no longer shows a green "VALIDATED" under a model that loses to the naive forecast. It now says that the walk-forward comparison has run.
 - The 95% range is sized from the model's past forecast errors instead of its smaller training errors. In a 150-day replay of the three bundled series it held 90.7% to 98.0% of the time, up from 76.0% to 96.7%. It is wider as a result. All five models use the same rule.

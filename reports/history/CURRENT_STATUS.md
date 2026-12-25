@@ -19,4 +19,4 @@
 
 ## 2. Verification & Evidence
 
-See [`README.md`](README.md) Section 15 and [`CHANGELOG.md`](CHANGELOG.md) for current verification details and release history; historical audit snapshots live under `reports/audit/`.
+See [`README.md`](../../README.md) Section 15 and [`CHANGELOG.md`](../../CHANGELOG.md) for current verification details and release history; historical audit snapshots live under `reports/audit/`.

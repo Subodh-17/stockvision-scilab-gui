@@ -1,7 +1,7 @@
 Metric,Value
 Application,StockVision V3
 Platform,scilab-2026.1.0
-Timestamp,2026-12-25 19:02:29
+Timestamp,2026-12-25 23:46:56
 Dataset,MOCK AAPL (synthetic fixture)
 Date_First,2025-12-31
 Date_Last,2026-03-31
@@ -40,21 +40,21 @@ WalkForward_RMSE_ES,1.724784
 WalkForward_RMSE_Ridge,0.9426574
 Best_Model,AR
 Backtest_Starting_Capital,100000
-Backtest_Ending_Capital,99335.199
+Backtest_Ending_Capital,100719.96
 Backtest_Trades_Made,1
 Backtest_Completed_RoundTrips,0
 Backtest_Winning_Trades,0
 Backtest_Losing_Trades,0
 Backtest_Transaction_Cost_pct,0.1
 Backtest_Slippage_pct,0.05
-Backtest_Strategy_Return_pct,-0.6648013
+Backtest_Strategy_Return_pct,0.719963
 Backtest_Annualized_Return_pct,Nan
 Backtest_BuyHold_Final,101005.97
 Backtest_BuyHold_Return_pct,1.0059742
 Backtest_Max_Drawdown_pct,1.3211166
 Backtest_BuyHold_Max_Drawdown_pct,1.3211166
-Backtest_Annualized_Volatility_pct,6.0719916
-Backtest_Sharpe_Ratio,-2.2785592
+Backtest_Annualized_Volatility_pct,9.0103065
+Backtest_Sharpe_Ratio,1.7135128
 Backtest_Win_Rate_pct,Nan
 Backtest_Exposure_pct,83.333333
 Backtest_Total_Costs_Paid,150

@@ -116,7 +116,10 @@ assert_equal(snap_tech.total_bars, 300, "Total bars strictly matches dataset len
 assert_equal(snap_tech.forecast_horizon, "1 trading day (next close)", "Forecast horizon is strictly 1 trading day");
 assert_equal(snap_tech.last_close, d_tech.close($), "Last observed close matches dataset close($)");
 assert_true(snap_tech.active_next_price > 0, "Point forecast is positive");
-assert_equal(snap_tech.active_signal, "BUY", "0.67% predicted change produces BUY signal");
+assert_equal(snap_tech.active_signal, "NO SIGNAL", "A +0.67% forecast gives no signal when the model loses to the naive guess");
+r_good = r_lr; r_good.metrics.theil_u2 = 0.9;
+snap_good = ee_build_snapshot(d_tech, r_good, nv_lr, [], [], [], params);
+assert_equal(snap_good.active_signal, "BUY", "The same forecast is a BUY when the model beats the naive guess");
 assert_equal(snap_tech.train_rows, 240, "Training rows matches 80% split (240)");
 assert_equal(snap_tech.test_rows, 60, "Test rows matches 20% test window (60)");
 
@@ -372,7 +375,7 @@ function assert_equal(actual, expected, msg)
     end
 endfunction
 
-assert_true(isfield(gui, "tab_ai"), "AI Insights tab widget exists in GUI");
+assert_true(isfield(gui, "tab_ai"), "Explanation tab widget exists in GUI");
 assert_true(isfield(gui, "btn_explain"), "Explain Forecast button exists in GUI");
 assert_true(isfield(gui, "ai_mode_popup"), "Explanation mode popup exists in GUI");
 
@@ -385,10 +388,10 @@ assert_equal(get(gui.btn_explain, "enable"), "on", "Explain button enabled after
 
 // Click Explain Forecast
 on_explain();
-assert_equal(app_state.info_tab, "ai", "on_explain activates AI Insights tab");
-assert_equal(get(gui.tab_ai, "fontweight"), "bold", "AI Insights tab is bolded");
+assert_equal(app_state.info_tab, "ai", "on_explain activates Explanation tab");
+assert_equal(get(gui.tab_ai, "fontweight"), "bold", "Explanation tab is bolded");
 assert_equal(get(gui.tab_dq, "fontweight"), "normal", "Data Quality tab is normalized");
-assert_true(size(app_state.info_ai, 1) > 20, "AI Insights panel contains complete briefing");
+assert_true(size(app_state.info_ai, 1) > 20, "Explanation panel contains complete briefing");
 
 // Change dataset -> verify explanation is cleared (stale data protection)
 set(gui.dataset_popup, "value", 2);

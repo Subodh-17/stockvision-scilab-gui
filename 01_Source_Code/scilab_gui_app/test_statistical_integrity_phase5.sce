@@ -257,24 +257,20 @@ end
 
 
 // ============================================================================
-// Group 8: Backtest Timing, Execution Lag & Transaction Drag
+// Group 8: Backtest Timing & Transaction Drag
 // ============================================================================
 mprintf("\n--- Group 8: Backtesting Timing & Friction Accounting ---\n");
-// Hand calculation fixture for backtest (3-day sequence verifying 1-day execution lag):
-// Capital = 100,000, Cost = 0.1%, Slippage = 0.05% -> Drag = 0.15% (0.0015)
-// Day 1: close = 100, not in position.
-// Day 2: close = 102, pred = 103 (+3% vs Day 1 close -> BUY signal).
-//        Position entered at CLOSE of Day 2: entry cost paid = 100,000 * 0.0015 = 150.
-//        Day 2 ending equity = 100,000 - 150 = 99,850.00.
-// Day 3: close = 104.04 (+2% vs Day 2 close 102). In position for Day 2->3 move.
-//        Equity after Day 3 = 99,850 * 1.02 = 101,847.00.
+// Capital = 100,000, cost 0.1% + slippage 0.05% = 0.15%.
+// Forecast of day 2 is 103 (+3%): BUY at the close of day 1, cost 150, equity 99,850.
+// Day 2: 99,850 * 1.02 = 101,847. Day 3: 101,847 * 1.02 = 103,883.94.
 y_act_bt = [100; 102; 104.04];
 y_prd_bt = [100; 103; 102];
 bt_hand = run_backtest(y_act_bt, y_prd_bt, 0.5, -0.5, 100000, 0.1, 0.05);
 
 assert_near(bt_hand.total_costs_paid, 150.0, 1e-8, "Backtest entry cost matches hand calculation 150.00");
-assert_near(bt_hand.strategy_value(2), 99850.0, 1e-6, "Backtest Day 2 ending capital reflects entry cost deduction without premature day return");
-assert_near(bt_hand.strategy_value(3), 101847.0, 1e-6, "Backtest Day 3 ending capital matches lagged execution hand calculation 101,847.00");
+assert_near(bt_hand.strategy_value(1), 99850.0, 1e-6, "Backtest: the entry cost is paid at the close of day 1");
+assert_near(bt_hand.strategy_value(2), 101847.0, 1e-6, "Backtest: day 2 matches the hand calculation 101,847.00");
+assert_near(bt_hand.strategy_value(3), 103883.94, 1e-6, "Backtest: day 3 matches the hand calculation 103,883.94");
 assert_equal(bt_hand.n_trades, 1, "Exactly 1 BUY trade executed on signal");
 assert_equal(bt_hand.position(2), 1, "Position held on Day 2 following Day 1 BUY execution");
 

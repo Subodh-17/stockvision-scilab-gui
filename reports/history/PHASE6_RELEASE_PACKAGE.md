@@ -234,11 +234,11 @@ All screenshots were generated directly from live Scilab runtime execution using
 
 | Filename | Description | Data Mode | Dimensions / Size |
 | :--- | :--- | :---: | :---: |
-| [`01_Main_Analysis_Screen.png`](05_GUI_Screenshots/01_Main_Analysis_Screen.png) | Main dashboard: Price chart, 20d MA, split line, next forecast with 95% PI, model results panel | Real Market (AAPL NASDAQ, 120 bars) | $1500 \times 980$ (32.6 KB) |
-| [`02_Five_Model_Comparison.png`](05_GUI_Screenshots/02_Five_Model_Comparison.png) | Grouped bar chart (Test RMSE vs WF Mean RMSE), metric table, and multi-metric ranking | Real Market (AAPL NASDAQ, 5 models) | $1500 \times 980$ (51.6 KB) |
-| [`03_Data_Quality_Provenance.png`](05_GUI_Screenshots/03_Data_Quality_Provenance.png) | Data quality tab: Twelve Data provider, cache access time, row counts, anomaly flags | Real Market (Twelve Data Cache) | $1500 \times 980$ (51.6 KB) |
-| [`04_AI_Insights_Offline_Mode.png`](05_GUI_Screenshots/04_AI_Insights_Offline_Mode.png) | Forecast Intelligence tab: Mode A deterministic briefing, disagreement index, risk warnings | Deterministic Offline Mode | $1500 \times 980$ (51.6 KB) |
-| [`05_Representative_Export_Report.png`](05_GUI_Screenshots/05_Representative_Export_Report.png) | Backtest simulation: Strategy vs Buy & Hold equity curves with BUY/SELL markers, friction KPIs | Backtest (0.15% friction, 1d lag) | $1500 \times 980$ (67.4 KB) |
+| [`01_Main_Analysis_Screen.png`](../../05_GUI_Screenshots/01_Main_Analysis_Screen.png) | Main dashboard: Price chart, 20d MA, split line, next forecast with 95% PI, model results panel | Real Market (AAPL NASDAQ, 120 bars) | $1500 \times 980$ (32.6 KB) |
+| [`02_Five_Model_Comparison.png`](../../05_GUI_Screenshots/02_Five_Model_Comparison.png) | Grouped bar chart (Test RMSE vs WF Mean RMSE), metric table, and multi-metric ranking | Real Market (AAPL NASDAQ, 5 models) | $1500 \times 980$ (51.6 KB) |
+| [`03_Data_Quality_Provenance.png`](../../05_GUI_Screenshots/03_Data_Quality_Provenance.png) | Data quality tab: Twelve Data provider, cache access time, row counts, anomaly flags | Real Market (Twelve Data Cache) | $1500 \times 980$ (51.6 KB) |
+| [`04_AI_Insights_Offline_Mode.png`](../../05_GUI_Screenshots/04_AI_Insights_Offline_Mode.png) | Forecast Intelligence tab: Mode A deterministic briefing, disagreement index, risk warnings | Deterministic Offline Mode | $1500 \times 980$ (51.6 KB) |
+| [`05_Representative_Export_Report.png`](../../05_GUI_Screenshots/05_Representative_Export_Report.png) | Backtest simulation: Strategy vs Buy & Hold equity curves with BUY/SELL markers, friction KPIs | Backtest (0.15% friction, 1d lag) | $1500 \times 980$ (67.4 KB) |
 
 ---
 
