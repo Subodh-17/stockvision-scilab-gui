@@ -1,7 +1,7 @@
 Metric,Value
 Application,StockVision V3
 Platform,scilab-2026.1.0
-Timestamp,2026-12-24 18:26:32
+Timestamp,2026-12-25 19:02:29
 Dataset,MOCK AAPL (synthetic fixture)
 Date_First,2025-12-31
 Date_Last,2026-03-31
@@ -25,9 +25,10 @@ Prediction_Accuracy_pct,99.643342
 Naive_RMSE,1.2204791
 Current_Price,231.55
 Predicted_Next_Price,232.71875
-Interval_Type,95% Prediction Interval (leverage-adjusted Student-t)
-Prediction_Interval_95_Low,229.20906
-Prediction_Interval_95_High,236.22844
+Interval_Type,Rough Range (NOT calibrated; fewer than 19 test days)
+Rough_Band_Low_NOT_a_true_prediction_interval,229.20906
+Rough_Band_High_NOT_a_true_prediction_interval,236.22844
+Interval_Check,not measured (too few test days)
 Predicted_Change_pct,0.5047506
 Signal,BUY
 Buy_Threshold_pct,0.5

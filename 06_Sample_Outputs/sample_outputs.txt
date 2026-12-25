@@ -57,7 +57,7 @@ QUANTITATIVE RESEARCH INTERPRETATION
 
 3. DIRECTIONAL TIMING CAPABILITY:
    Directional accuracy: 50.0% (marginal, near 50% coin flip).
-   Sign predictions are statistically indistinguishable from random chance.
+   Near 50% baseline; no formal significance test was run.
 
 4. STATISTICAL RELIABILITY & POWER:
    Sample size: 60 bars (sufficient for short-horizon comparative evaluation).
@@ -119,7 +119,7 @@ Data Provider:       StockVision Mock (synthetic)
 Data Freshness:      Offline Mock Fixture (Automated Test)
 Attribution:         Synthetic test fixture - not real market data
 Symbol / Exchange:   AAPL (NASDAQ, America/New_York, USD)
-Retrieval Time:      2026-12-24 18:26:32
+Retrieval Time:      2026-12-25 19:02:29
 Rows:                65
 Date range:          2025-12-31 -> 2026-03-31
 Missing values:      0 (0 rows dropped on load)

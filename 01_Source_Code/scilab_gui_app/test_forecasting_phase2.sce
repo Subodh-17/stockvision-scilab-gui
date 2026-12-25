@@ -239,7 +239,7 @@ assert_true(m_ridge.dir_acc >= 0 & m_ridge.dir_acc <= 100, "Ridge Directional ac
 sig_dummy = generate_signal(tech_data.close(split_cal), r_ridge.next_price, 0.5, -0.5);
 res_text = format_model_results(r_ridge, r_ridge, sig_dummy, %f);
 assert_true(size(res_text, 1) >= 12, "format_model_results generates complete panel text");
-assert_true(~isempty(strindex(strcat(res_text, " "), "L2 leverage-adj")), "Results text specifies L2-regularized prediction interval");
+assert_true(~isempty(strindex(strcat(res_text, " "), "past errors)")), "Results text says the range comes from past errors");
 
 
 // ---------------------------------------------------------------------------

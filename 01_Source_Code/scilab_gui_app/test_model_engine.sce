@@ -1190,27 +1190,44 @@ check(m_approx.theil_u2 < 1.0, "Theil U2: superior forecast yields U2 < 1.0 rela
 // 21d. Format model results accurately differentiates intervals and mentions Theil''s U
 lines_lr = format_model_results(r_lr3, r_lr3, generate_signal(100, r_lr3.next_price, 0.5, -0.5), %f);
 blob_lr = strcat(lines_lr, " ");
-check(strindex(blob_lr, "Nominal 95% PI:") <> [] & strindex(blob_lr, "(leverage-adjusted)") <> [], ..
-      "format_model_results: LR displays leverage-adjusted 95% prediction interval");
+check(strindex(blob_lr, "95% range:") <> [] & strindex(blob_lr, "(from " + string(r_lr3.n_test) + " past errors)") <> [], ..
+      "format_model_results: LR range says it comes from past errors");
 check(strindex(blob_lr, "Theil''s U2:       " + fmt_num(r_lr3.metrics.theil_u2, 4) + "  (vs naive") <> [], ..
       "format_model_results: reports Theil''s U2 against naive");
-held_lr = sum(abs(r_lr3.y_true - r_lr3.y_pred) <= (r_lr3.ci_hi - r_lr3.ci_lo) / 2);
-check(r_lr3.interval_test_hits == held_lr, "run_model: interval_test_hits matches an independent count");
-check(strindex(blob_lr, "Range check:      this width held " + string(held_lr) + " of " + string(r_lr3.n_test) + " test days") <> [], ..
-      "format_model_results: shows how often the range width held on the test window");
+err_lr = abs(r_lr3.y_true - r_lr3.y_pred); held_lr = 0;
+for j_lr = 20:r_lr3.n_test    // each day judged on earlier days only
+    past_lr = gsort(err_lr(1:j_lr-1), "g", "i");
+    held_lr = held_lr + bool2s(err_lr(j_lr) <= past_lr(ceil(0.95 * j_lr - 1e-9)));
+end
+check(r_lr3.interval_check_hits == held_lr & r_lr3.interval_check_days == r_lr3.n_test - 19, ..
+      "run_model: the range check matches an independent day-by-day count");
+check(strindex(blob_lr, "Range check:      held " + string(held_lr) + " of " + string(r_lr3.n_test - 19) + " later test days") <> [], ..
+      "format_model_results: shows how often the range held on later test days");
+
+// Range width by hand: 19 errors -> the largest; 39 errors -> the 38th smallest; fewer than 19 -> not calibrated
+iv_19 = calibrated_interval((1:19)', 0.5); iv_39 = calibrated_interval((39:-1:1)', 0.5);
+check(iv_19.calibrated & iv_19.half == 19 & iv_19.check_days == 0, "calibrated_interval: 19 errors use the largest and leave no day to check");
+check(iv_39.calibrated & iv_39.half == 38 & iv_39.check_days == 20 & iv_39.check_hits == 20, "calibrated_interval: 39 errors use the 38th smallest");
+iv_up = calibrated_interval((1:39)', 0.5);
+check(iv_up.check_days == 20 & iv_up.check_hits == 0, "calibrated_interval: the check never uses the day it judges or later days");
+iv_18 = calibrated_interval((1:18)', 0.5); iv_18w = calibrated_interval((1:18)', 50);
+check(~iv_18.calibrated & iv_18.half == 18 & iv_18w.half == 50, "calibrated_interval: short history keeps the wider of the fitted width and the largest miss");
 check(strindex(blob_lr, "first " + string(r_lr3.split_cal) + " of " + string(r_lr3.split_cal + r_lr3.n_test) + " rows; not refitted") <> [], ..
       "format_model_results: says which rows trained the forecast");
 
 lines_es = format_model_results(r_es3, r_lr3, generate_signal(100, r_es3.next_price, 0.5, -0.5), %f);
 blob_es = strcat(lines_es, " ");
-check(strindex(blob_es, "Forecast band:") <> [] & strindex(blob_es, "(approx. +/-1.96 s_e)") <> [], ..
-      "format_model_results: ES correctly labeled as approximate forecast band");
+check(strindex(blob_es, "95% range:") <> [] & strindex(blob_es, "1.96") == [], "format_model_results: ES range uses past errors, not +/-1.96 s_e");
 
 r_naive3 = run_model(real_data, "NAIVE", split_cal, AR_P, ES_A, ES_B);
 lines_nv = format_model_results(r_naive3, r_naive3, generate_signal(100, r_naive3.next_price, 0.5, -0.5), %f);
 blob_nv = strcat(lines_nv, " ");
-check(strindex(blob_nv, "Baseline band:") <> [] & strindex(blob_nv, "(random walk +/-1.96 s_e)") <> [], ..
-      "format_model_results: Naive baseline correctly labeled as random walk band");
+check(strindex(blob_nv, "95% range:") <> [] & strindex(blob_nv, "1.96") == [], "format_model_results: Naive range uses past errors, not +/-1.96 s_e");
+r_short = run_model(slice_data(real_data, 60), "LR", 48, AR_P, ES_A, ES_B);
+blob_short = strcat(format_model_results(r_short, r_short, generate_signal(100, r_short.next_price, 0.5, -0.5), %f), " ");
+check(~r_short.interval_calibrated & strindex(blob_short, "Rough range:") <> [] & strindex(blob_short, "NOT calibrated: 12 test days, needs 19") <> [] & ..
+      strindex(blob_short, "95%") == [] & strindex(blob_short, "Range check:      not measured") <> [], ..
+      "short history: the range is called rough and no 95% is claimed");
 
 // 21e. CSV export includes Theil''s U and Theil''s U2
 test_csv_path = TMP + "theil_export_test.csv";
@@ -1222,10 +1239,10 @@ check(strindex(csv_blob, "Theil_U2_vs_Naive,") <> [], "export_results_csv: inclu
 
 // 21f. CSV prediction-interval schema & value accuracy across all 5 models (no duplicate/conflicting rows)
 check(strindex(csv_blob, "WalkForward_RMSE_Ridge,") <> [], "build_report_struct: always includes Ridge in 5-model comparison");
-pi_models = ["LR", "AR", "RIDGE"];
-band_models = ["ES", "NAIVE"];
-for pm_k = [pi_models, band_models]
-    rp_k = build_report_struct("PI CSV Test", real_data, cfg, pm_k, %f);
+// Enough test days -> 95% rows; short history -> Rough_Band rows
+for case_k = list(list("LR", 300), list("AR", 300), list("RIDGE", 300), list("ES", 300), list("NAIVE", 300), list("LR", 70), list("ES", 70))
+    pm_k = case_k(1);
+    rp_k = build_report_struct("PI CSV Test", slice_data(real_data, case_k(2)), cfg, pm_k, %f);
     p_csv_k = TMP + "pi_schema_" + pm_k + ".csv";
     export_results_csv(p_csv_k, rp_k);
     cl_k = mgetl(p_csv_k);
@@ -1239,7 +1256,7 @@ for pm_k = [pi_models, band_models]
         if strindex(ln_k, "Rough_Band_Low_NOT_a_true_prediction_interval,") == 1 then n_rb_lo = n_rb_lo + 1; lo_line = ln_k; end
         if strindex(ln_k, "Rough_Band_High_NOT_a_true_prediction_interval,") == 1 then n_rb_hi = n_rb_hi + 1; hi_line = ln_k; end
     end
-    if or(pm_k == pi_models) then
+    if case_k(2) == 300 then
         check(has_itv & n_pi_lo == 1 & n_pi_hi == 1 & n_rb_lo == 0 & n_rb_hi == 0, ..
               "export_results_csv (" + pm_k + "): emits exact 95% PI rows only (zero duplicate Rough_Band rows)");
         lo_val = strtod(part(lo_line, 28:length(lo_line)));
@@ -1262,8 +1279,7 @@ p_csv_q = TMP + "quoting.csv"; export_results_csv(p_csv_q, rp_q); cl_q = mgetl(p
 check(or(cl_q == "Dataset,""My """"own"""" file, v2 (NASDAQ, test)""") & or(cl_q == "Model,""" + rp_q.analysis.name + """"), ..
       "export_results_csv: dataset and model names with commas are quoted");
 check(csv_text("plain") == "plain", "csv_text: plain text is left unquoted");
-check(interval_label("ES") == "approx. band" & interval_label("NAIVE") == "approx. band" & interval_label("RIDGE") == "95% PI", ..
-      "interval_label: only LR/AR/Ridge are called a 95% PI");
+check(interval_label(r_es3) == "95% range" & interval_label(r_short) == "rough range", "interval_label: only a calibrated range is called 95%");
 
 // 21h. Naive not ranked first overall, but the best model still loses to it on RMSE
 rp_h = build_report_struct("Skill", real_data, cfg, "LR", %t); cmp_h = rp_h.cmp;

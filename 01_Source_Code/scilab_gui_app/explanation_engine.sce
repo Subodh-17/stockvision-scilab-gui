@@ -425,10 +425,10 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
             snap.active_ci_width_pct = %nan;
         end
 
-        snap.interval_check = "not measured";
-        if isfield(analysis_res, "interval_test_hits") then
-            snap.interval_check = "this width held " + string(analysis_res.interval_test_hits) + " of " + ..
-                string(analysis_res.n_test) + " test days";
+        snap.interval_check = "not measured"; snap.interval_calibrated = %f;
+        if isfield(analysis_res, "interval_calibrated") then
+            snap.interval_calibrated = analysis_res.interval_calibrated;
+            snap.interval_check = interval_check_text(analysis_res);
         end
 
         // Validation metrics
@@ -464,7 +464,7 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         snap.active_model_name = "None"; snap.active_model_type = "";
         snap.active_next_price = %nan; snap.active_pct_change = %nan;
         snap.active_signal = "NONE"; snap.buy_threshold = 0.5; snap.sell_threshold = -0.5;
-        snap.active_ci_lo = %nan; snap.active_ci_hi = %nan; snap.has_valid_ci = %f;
+        snap.active_ci_lo = %nan; snap.active_ci_hi = %nan; snap.has_valid_ci = %f; snap.interval_calibrated = %f;
         snap.active_ci_width = %nan; snap.active_ci_width_pct = %nan;
         snap.interval_check = "not measured";
         snap.test_rmse = %nan; snap.test_mae = %nan; snap.test_mape = %nan;
@@ -731,10 +731,10 @@ function lines = ee_generate_offline_explanation(snap)
         "  Point Forecast:   " + ee_fmt_num(snap.active_next_price, 2) + " " + snap.currency + " (" + ee_fmt_pct(snap.active_pct_change, 2) + " predicted change)"; ..
         "  Trading Signal:   " + snap.active_signal + " (Thresholds: BUY >= +" + ee_fmt_num(snap.buy_threshold, 2) + "%, SELL <= " + ee_fmt_num(snap.sell_threshold, 2) + "%)"];
 
-    // ES and Naive carry only a residual band, never a true prediction interval.
-    is_rough_band = or(snap.active_model_type == ["ES", "NAIVE"]);
+    // Below 19 test days the range cannot be calibrated, so it is never called 95%.
+    is_rough_band = ~snap.interval_calibrated;
     if is_rough_band then
-        band_lbl = "  Approx. Band:     "; band_noun = "approximate band";
+        band_lbl = "  Rough Range:      "; band_noun = "rough range";
     else
         band_lbl = "  95% Forecast Band:"; band_noun = "95% interval";
     end
@@ -867,18 +867,17 @@ function lines = ee_generate_offline_explanation(snap)
             hi_pct = ee_fmt_pct((snap.active_ci_hi - snap.last_close) / snap.last_close * 100.0, 2);
         end
         if is_rough_band then
-            cov_line = "  Interval Coverage:  Not calibrated. Approximate residual band (+/-1.96 s_e).";
+            cov_line = "  Interval Coverage:  Not calibrated: fewer than 19 test days.";
             cal_lines = [
-                "  Calibration Context:This is NOT a true prediction interval. It uses residual"; ..
-                "                      standard error only and ignores parameter estimation uncertainty,"; ..
-                "                      so no 95% coverage is claimed."];
+                "  Calibration Context:This is NOT a true prediction interval. It is the wider of the"; ..
+                "                      training-error width and the largest miss on the test days."; ..
+                "                      Use a longer history for a calibrated range."];
         else
-            cov_line = "  Interval Coverage:  95% nominal; measured: " + snap.interval_check + ".";
+            cov_line = "  Interval Coverage:  95% target; measured: " + snap.interval_check + ".";
             cal_lines = [
-                "  Calibration Context:The interval represents parameter estimation uncertainty combined"; ..
-                "                      with residual standard error from the training rows. It can hold less"; ..
-                "                      often than 95% when later price moves are larger, so judge it by the"; ..
-                "                      measured count above."];
+                "  Calibration Context:The width comes from this model''s own past errors on test days it"; ..
+                "                      was not fitted on. It can hold less often than 95% when later price"; ..
+                "                      moves are larger, so judge it by the measured count above."];
         end
         lines = [lines; ..
             cov_line; ..
@@ -967,10 +966,10 @@ endfunction
 function prompt = ee_build_grounding_prompt(snap)
     // Converts the quantitative snapshot into an evidence-grounded prompt
     // that forbids hallucination and constrains the LLM to supplied facts only.
-    if or(snap.active_model_type == ["ES", "NAIVE"]) then
-        band_prompt = "Active Model Approximate Residual Band (+/-1.96 s_e, NOT a 95% prediction interval)";
+    if ~snap.interval_calibrated then
+        band_prompt = "Active Model Rough Range (too few test days to calibrate, NOT a 95% prediction interval)";
     else
-        band_prompt = "Active Model Nominal 95% Band (measured: " + snap.interval_check + ")";
+        band_prompt = "Active Model 95% Range (measured: " + snap.interval_check + ")";
     end
     p = [ ..
         "You are the StockVision quantitative explanation assistant. Explain the following computed statistical forecast snapshot."; ..

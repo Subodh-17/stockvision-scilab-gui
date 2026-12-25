@@ -15,7 +15,7 @@ I wanted a lightweight Scilab application in which a user can answer questions s
 
 - How does a feature-based Linear Regression compare with an autoregressive model and with Holt exponential smoothing on the **same data and the same test window**?
 - Does any of them beat a **naive "tomorrow equals today" baseline**? If not, the application should say so.
-- What is the defensible forecast uncertainty around point predictions (approximate 95% prediction intervals accounting for residual variance and feature leverage)?
+- What is the defensible forecast uncertainty around point predictions (95% prediction ranges sized from past forecast errors)?
 - How do results change when the train/test split, the AR lookback or the number of validation folds changes?
 - Do the models hold up under **walk-forward validation** rather than a single split, and what is the dispersion across sequential regimes?
 - What happens to a model-guided signal once a one-day execution lag, transaction costs and slippage are applied, and how does it compare with **buy and hold** over the same period (including Calmar ratio and cumulative costs paid)?

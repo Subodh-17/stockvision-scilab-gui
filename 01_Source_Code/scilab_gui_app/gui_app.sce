@@ -316,13 +316,13 @@ function t = key_span(col, txt)
 endfunction
 
 
-function s = main_key_html(show_ma, model_type)
+function s = main_key_html(show_ma, r)
     // Colour key matching the plotted lines (HTML label above the chart).
     s = "<html>&nbsp;" + key_span("#64748b", "&#9472; Training close") + "&nbsp;&nbsp; " + ..
         key_span("#0f172a", "&#9472; Actual (test)") + "&nbsp;&nbsp; " + ..
         key_span("#dc2626", "- - Predicted");
     if show_ma then s = s + "&nbsp;&nbsp; " + key_span("#2563eb", "-.- 20-day MA"); end
-    s = s + "&nbsp;&nbsp; " + key_span("#d97706", "&#9670; Next forecast (" + interval_label(model_type) + ")") + "&nbsp;&nbsp; " + ..
+    s = s + "&nbsp;&nbsp; " + key_span("#d97706", "&#9670; Next forecast (" + interval_label(r) + ")") + "&nbsp;&nbsp; " + ..
         key_span("#475569", "&#124; Train/test split") + "</html>";
 endfunction
 
@@ -366,7 +366,7 @@ function draw_main_chart()
     if isfield(r, "interval_low") & isfield(r, "interval_high") then
         plot([n + 1, n + 1], [r.interval_low, r.interval_high]);
         style_last([217 119 6], 2.5, 1);
-        labels = [labels, interval_label(r.model_type)];
+        labels = [labels, interval_label(r)];
     end
     plot(n + 1, r.next_price, "d");
     e = gce(); e.children(1).mark_background = color(245, 158, 11);
@@ -384,7 +384,7 @@ function draw_main_chart()
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
     ax.y_label.text = "Price (" + cur_unit + ")"; ax.x_label.text = "Date (yy-mm-dd)";
     ax.x_label.font_size = 2; ax.y_label.font_size = 2;
-    set(gui.key_main, "string", main_key_html(app_state.show_ma, r.model_type));
+    set(gui.key_main, "string", main_key_html(app_state.show_ma, r));
     set(gui.head_main, "string", "  PRICE & PREDICTION -- " + r.name);
 endfunction
 
@@ -1333,8 +1333,8 @@ function on_about()
         "5-model shared-window suite: Linear Regression, Ridge Regression (L2),"; ..
         "AR(p) time-series, and Holt exponential smoothing vs Naive baseline."; ..
         "Includes expanding-window walk-forward CV and lagged backtest vs buy & hold."; " "; ..
-        "Uncertainty & AI: Approximate leverage-adjusted 95% Student-t PIs (LR, AR, Ridge),"; ..
-        "approximate +/-1.96 s_e bands (ES, Naive), Mode A offline quantitative briefing,"; ..
+        "Uncertainty & AI: 95% ranges from past forecast errors on the test window (all"; ..
+        "models; rough range below 19 test days), Mode A offline quantitative briefing,"; ..
         "and optional Mode B Google Gemini API explanation (header-only auth)."; " "; ..
         "Security: Header-based auth with strict HTTPS host allowlists for Twelve Data"; ..
         "(api.twelvedata.com) and Gemini (generativelanguage.googleapis.com)."; " "; ..

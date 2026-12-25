@@ -3,7 +3,7 @@ title: "StockVision V3 - Quantitative Research & Forecasting Terminal"
 subtitle: "README (V3) | Scilab GUIVerse Hackathon"
 ---
 
-I built StockVision as an interactive Scilab desktop application for stock-market analysis, forecasting, model comparison, validation and backtesting. Version 3 elevates it into a **quantitative research and forecasting terminal**: controls, embedded charts, data-quality anomaly flags, approximate 95% OLS prediction intervals, dynamic quantitative research commentary, multi-fold walk-forward validation, and an illustrative backtest with realistic execution lag, slippage, and exposure metrics—all inside a single integrated window.
+I built StockVision as an interactive Scilab desktop application for stock-market analysis, forecasting, model comparison, validation and backtesting. Version 3 elevates it into a **quantitative research and forecasting terminal**: controls, embedded charts, data-quality anomaly flags, approximate 95% prediction ranges, dynamic quantitative research commentary, multi-fold walk-forward validation, and an illustrative backtest with realistic execution lag, slippage, and exposure metrics—all inside a single integrated window.
 
 **Core idea.** A point prediction without uncertainty and without honest benchmarking is incomplete. StockVision lets a researcher or learner compare four statistical forecasting approaches (Linear Regression, Ridge Regression L2, AR, and Holt exponential smoothing) against a naive persistence baseline on the *same* chronological evaluation window, validate them forward in time across sequential market regimes, estimate defensible 95% prediction intervals, and inspect how strategy signals behave under explicit trading friction. When the models do not beat the baseline, the application reports that result plainly.
 
@@ -13,7 +13,7 @@ I built StockVision as an interactive Scilab desktop application for stock-marke
 
 - Ingests market data (US & Indian stocks via Twelve Data API when configured), prepackaged offline mock feeds, bundled synthetic datasets, or custom CSV files, validating OHLCV integrity, flagging anomalies (price spikes >50%, zero volume, date gaps >14 days), and preserving full provider provenance.
 - Fits **Linear Regression**, **Ridge Regression (L2)**, an **AR (autoregressive)** time-series model, and **Holt exponential smoothing**, alongside a **naive last-value baseline**.
-- Generates approximate **95% prediction intervals** incorporating residual variance and feature leverage for next-step forecasts (plus approximate residual bands for Holt ES).
+- Generates approximate **95% prediction ranges** for next-step forecasts, sized from each model's past forecast errors.
 - Evaluates all **5 models** consistently on one shared chronological test window (Naive, LR, AR, ES, and Ridge L2) with RMSE, MAE, MAPE (zero-price safe), $R^2$, directional accuracy, Theil's $U_1$ and $U_2$, and sample power counters.
 - Runs expanding-window **walk-forward validation** across multiple folds, tracking fold RMSE standard deviation and total evaluated observations.
 - Synthesizes a **dynamic quantitative research interpretation** covering benchmark rankings, naive comparison, directional timing, sample power, and methodological caveats.
@@ -46,15 +46,19 @@ Everything is core Scilab, with no toolboxes and no external dependencies:
 
 AR and Ridge are linear models. They are **not** LSTMs and not neural networks. Forecasting and Mode A briefings run 100% offline with zero external AI calls; optional **Mode B** natural-language explanations call Google Gemini (`generativelanguage.googleapis.com`) only when explicitly configured with an API key. Press **Model Info** in the app for each model's purpose, equations, assumptions and limitations.
 
-**Read the 95% as nominal.** Widths come from training errors, and later price moves can be larger. The results panel therefore shows how many test days the width held. On the bundled Volatile Stock data (80/20 split, default settings) it held 45 of 60 days for Linear Regression, 42 for AR and 39 for Ridge.
+**95% ranges from past forecast errors.** Training errors are smaller than real forecast errors, so ranges built from them were too narrow. The width is now the 95th-percentile size of the model's own errors on the test window, which the model was not fitted on (split conformal: the $\lceil 0.95(m+1) \rceil$-th smallest of $m$ absolute errors, applied as $\hat{y}_* \pm$ width). All five models use the same rule.
 
-**Defensible Forecast Uncertainty (Approximate 95% Prediction Intervals):**
-Rather than arbitrary heuristic percentage bands, StockVision computes nominal 95% prediction intervals for next-day forecasts:
-- For **Ridge Regression (L2)**, the interval incorporates parameter shrinkage, effective degrees of freedom $\text{df}_{\text{eff}} = n - \text{Tr}(2H_\lambda - H_\lambda H_\lambda^T)$, and out-of-sample observation leverage $h_* = z_* (Z^TZ + \lambda I)^{-1} (Z^TZ) (Z^TZ + \lambda I)^{-1} z_*^T$:
-  $$\hat{y}_* \pm t_{0.975, \, \text{df}_{\text{eff}}} \cdot s_{\text{ridge}} \sqrt{1 + h_*}$$
-- For **OLS Linear Regression** and **AR time-series**, the interval accounts for unbiased residual variance $s_e^2 = \frac{1}{n-k-1} \sum e_i^2$ and observation leverage $h = x_* (X^T X)^{-1} x_*^T$:
-  $$\hat{y}_* \pm t_{0.975, \, n-k-1} \cdot s_e \sqrt{1 + h}$$
-- For **Holt Exponential Smoothing**, the interval is constructed from unbiased residual standard error across the recursive state series: $\hat{y}_* \pm 1.96 \cdot s_e$.
+To check it, the test suite replays the last 150 days of each bundled synthetic series. Each day it fits on the first 80% of the rows known that day, forecasts the next close, and counts how often that close fell inside the range:
+
+| Series | LR | AR | Ridge | Holt ES | Naive |
+|---|---|---|---|---|---|
+| Tech Growth | 94.0% (was 78.0%) | 94.0% (77.3%) | 94.0% (77.3%) | 96.7% (76.7%) | 96.0% (76.0%) |
+| Volatile | 90.7% (84.0%) | 91.3% (83.3%) | 91.3% (77.3%) | 90.7% (86.0%) | 93.3% (83.3%) |
+| Blue Chip | 96.7% (95.3%) | 95.3% (92.7%) | 97.3% (89.3%) | 98.0% (92.7%) | 97.3% (96.7%) |
+
+- **It is still a target, not a promise.** When price moves grow, as in Volatile, the range holds less often than 95%. These figures are for synthetic data; coverage on real prices has not been measured.
+- **Range check** in the results panel counts test days 20 onward, each judged only on the errors before it.
+- **Short history:** a 95% range needs at least 19 test days. Below that the app shows a "rough range", the wider of the training-error width and the largest miss, and does not call it 95%.
 
 # 5. GUI architecture
 
@@ -65,7 +69,7 @@ One Scilab figure; nothing opens in a separate window.
 | Left column | Dataset, model, split slider, MA toggle, AR lookback, walk-forward folds, BUY/SELL thresholds, capital, cost, slippage; action buttons |
 | Top centre | Price and prediction chart (embedded axes) with colour key and 95% prediction interval whisker |
 | Top right | Info panel with 4 tabs: **Data Quality**, **Assumptions**, **Interpretation**, and **AI Insights** |
-| Middle | Model results (point forecast, 95% PI, metrics); comparison table with ranking; comparison bar chart |
+| Middle | Model results (point forecast, 95% range, metrics); comparison table with ranking; comparison bar chart |
 | Strip | Backtest headline: return, drawdown, Sharpe, Calmar ratio, exposure %, costs paid |
 | Bottom | Equity-curve chart (strategy vs buy-and-hold); backtest summary; walk-forward table |
 | Bottom bar | Status messages (grey = info, green = success, red = error) |
@@ -139,11 +143,11 @@ Settings: 80/20 split, AR lookback 10, ES alpha 0.3 / beta 0.1, 5 folds. Lower R
 
 - Real market data feeds (Twelve Data free tier) provide 15-minute delayed or end-of-day daily bars (8 API credits/min). Prepackaged offline mock feeds and synthetic benchmarks are provided for offline testing. Live external API requests to Twelve Data (`api.twelvedata.com`) and Google Gemini (`generativelanguage.googleapis.com`) are **not** executed by the offline verification suites (verified via mocked transports and `127.0.0.1` loopback HTTP tests). Educational research tool, **not investment advice**.
 - Both external HTTP integrations pass credentials strictly in HTTP headers (`Authorization: apikey` for Twelve Data via native `http_get` with strict HTTPS allowlist `https://api.twelvedata.com`, and `x-goog-api-key` for Google Gemini Mode B via native `http_post` with strict HTTPS allowlist `https://generativelanguage.googleapis.com`); loopback HTTP is disabled by default behind an explicit test-only flag and no API keys are placed in URL query strings.
-- CSV exports distinguish leverage-adjusted approximate 95% Student's *t* prediction intervals (`Prediction_Interval_95_Low/High` for LR, AR, Ridge; exact only under Gaussian errors with fixed predictors) from approximate residual/baseline bands (`Rough_Band_Low/High_NOT_a_true_prediction_interval` for ES, Naive) via an explicit `Interval_Type` row, with zero duplicate or conflicting rows.
+- CSV exports write `Prediction_Interval_95_Low/High` for a calibrated range and `Rough_Band_Low/High_NOT_a_true_prediction_interval` when there are fewer than 19 test days. `Interval_Type` names the method and `Interval_Check` gives the measured count. The older files in `06_Sample_Outputs/benchmarks/` still hold the previous, narrower ranges.
 - One fixed train/test split for the headline metrics; walk-forward uses five folds on 300 rows (automatic reduction when shorter).
 - The AR lookback and ES alpha/beta are user-chosen or fixed, not tuned; LR uses all 12 features with no regularization; Ridge L2 uses fixed $\lambda = 1.0$.
 - The backtest covers a short window (typically 60 days), is long/cash only, and omits bid/ask spread, partial fills, intraday moves and market impact. Annualized figures from short windows are extrapolations.
-- 95% prediction intervals assume normally distributed innovations and homoscedastic residual variance.
+- 95% ranges assume that the next error is about as large as the errors on the test window.
 - Tested and verified on **Windows 11 using Scilab 2026.1.0** (`WScilex-cli.exe` / `WScilex.exe`, `-nb -f`). Earlier releases were also exercised on Linux Scilab 2024.0.0. The dashboard is laid out for about 1500 x 980 px; on smaller screens text panels scroll.
 
 # 12. How to run
@@ -156,22 +160,22 @@ exec("gui_app.sce", -1);
 ```
 
 Tests (Scilab `2026.1.0` headless/GUI suites; run in an isolated copy without private `config/market_data_config.json` to protect credentials and tracked benchmark artifacts):
-- **Headless engine tests (410 checks):**
+- **Headless engine tests (422 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_model_engine.sce`
   - Linux: `scilab-cli -nb -f test_model_engine.sce`
 - **Market data adapter tests (188 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_market_data_adapter.sce`
   - Linux: `scilab-cli -nb -f test_market_data_adapter.sce`
-- **Phase 3 Explanation Assistant suite (129 checks):**
+- **Phase 3 Explanation Assistant suite (131 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_explanation_engine.sce`
   - Linux: `scilab-cli -nb -f test_explanation_engine.sce`
 - **Phase 2 Ridge Forecasting & Validation suite (93 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_forecasting_phase2.sce`
   - Linux: `scilab-cli -nb -f test_forecasting_phase2.sce`
-- **GUI workflow test (96 checks):**
+- **GUI workflow test (100 checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_gui_workflow.sce`
   - Linux: `xvfb-run -a scilab -nb -f test_gui_workflow.sce`
-- **Phase 5 Statistical Integrity suite (52 clean-room checks):**
+- **Phase 5 Statistical Integrity suite (67 clean-room checks):**
   - Windows: `& "C:\Program Files\scilab-2026.1.0\bin\WScilex-cli.exe" -nb -f test_statistical_integrity_phase5.sce`
   - Linux: `scilab-cli -nb -f test_statistical_integrity_phase5.sce`
 - **Regenerate sample outputs:**
@@ -225,13 +229,13 @@ To fetch live daily OHLCV bars from Twelve Data (US stocks like `AAPL`, `MSFT` a
 
 # 15. Verification summary
 
-- **Headless Engine tests (`test_model_engine.sce`): 410 checks, 0 failures** across OLS, AR(p) two-tier adequacy/rank guards, Holt ES, Ridge, calendar serials (`iso_to_days`), signals, backtesting, intervals, and exports.
+- **Headless Engine tests (`test_model_engine.sce`): 422 checks, 0 failures** across OLS, AR(p) two-tier adequacy/rank guards, Holt ES, Ridge, calendar serials (`iso_to_days`), signals, backtesting, intervals, and exports.
 - **Market Data Adapter tests (`test_market_data_adapter.sce`): 188 checks, 0 failures** covering API parsing, cache provenance, path sanitization, error redaction, cross-CWD config resolution, deterministic precedence (`env > JSON > .env`), placeholder/malformed JSON diagnostics, and model integration (offline/mocked `http_get`; live Twelve Data HTTP calls not executed).
-- **Phase 3 Explanation Assistant suite (`test_explanation_engine.sce`): 129 checks, 0 failures** verifying structured snapshots, disagreement metrics, prompt grounding, native `http_post` + `x-goog-api-key` header transport, `follow=%f`/`verbose=%f` flags, Mode A fallback, and redaction (offline/mocked transport; loopback verified separately; live Google Gemini HTTP calls not executed).
+- **Phase 3 Explanation Assistant suite (`test_explanation_engine.sce`): 131 checks, 0 failures** verifying structured snapshots, disagreement metrics, prompt grounding, native `http_post` + `x-goog-api-key` header transport, `follow=%f`/`verbose=%f` flags, Mode A fallback, and redaction (offline/mocked transport; loopback verified separately; live Google Gemini HTTP calls not executed).
 - **Phase 2 Ridge Forecasting & Validation suite (`test_forecasting_phase2.sce`): 93 checks, 0 failures** verifying 13 features, anti-leakage invariants, Tikhonov conditioning, leverage-adjusted intervals, 5-model comparison, 5-model walk-forward, and multi-market fixtures.
-- **GUI workflow test (`test_gui_workflow.sce`): 96 checks, 0 failures**, driving live `uicontrol` callbacks, mocked market-data fetch, non-disruptive config diagnostics, AI Mode B call isolation, tab switching, and single-window graphics contexts.
-- **Phase 5 Statistical Integrity suite (`test_statistical_integrity_phase5.sce`):** **54 checks, 0 failures** with local cached market data present; **52 passed, 0 failed, 1 skip message covering 2 checks** on a freshly cloned cacheless checkout (`AAPL` cache checks cleanly skip when `cache/` is absent).
-- **Unit test suite total:** **968 passed, 1 skipped, 0 failed** in clean-room checkout across 6 independent suites; permanent harnesses in `reports/audit/harness/` record `85/85` on `repro_gui.sce` and `132/132` on `repro_engine.sce` (see [`reports/audit/PUBLICATION_TEST_RESULTS.md`](reports/audit/PUBLICATION_TEST_RESULTS.md)).
+- **GUI workflow test (`test_gui_workflow.sce`): 100 checks, 0 failures**, driving live `uicontrol` callbacks, mocked market-data fetch, non-disruptive config diagnostics, AI Mode B call isolation, tab switching, and single-window graphics contexts.
+- **Phase 5 Statistical Integrity suite (`test_statistical_integrity_phase5.sce`):** **67 passed, 0 failed, 1 skip message covering 2 checks** that need local cached market data, on a freshly cloned cacheless checkout (`AAPL` cache checks cleanly skip when `cache/` is absent).
+- **Unit test suite total:** **1001 passed, 1 skipped, 0 failed** in clean-room checkout across 6 independent suites; permanent harnesses in `reports/audit/harness/` record `85/85` on `repro_gui.sce` and `132/132` on `repro_engine.sce` (see [`reports/audit/PUBLICATION_TEST_RESULTS.md`](reports/audit/PUBLICATION_TEST_RESULTS.md)).
 - **Dedicated benchmark workflow:** `run_reproducible_benchmark.sce` (**95 passed, 0 failed**, cached repo mode) and `tools/test_benchmark_nocache.sce` (**91 passed, 0 failed**, 5 offline datasets).
 - **Release gate verification (`tools/verify_e2e_release.sce`):** **54 passed, 0 failed, 0 skipped** in cached mode; **52 passed, 0 failed, 2 skipped** in clean-room (`STOCKVISION_NO_CACHE=1`) mode.
 - Determinism: Repeated identical runs produce bit-for-bit identical predictions, offline explanations, and equity curves (`norm == 0`).

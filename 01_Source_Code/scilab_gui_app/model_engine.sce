@@ -1317,10 +1317,42 @@ function r = run_model(data, model_type, split_cal, ar_lookback, es_alpha, es_be
     r.model = model; r.metrics = ev;
     r.y_true = y_true(:); r.y_pred = ev.y_pred(:); r.y_prev = y_prev(:);
     r.n_test = size(y_true, 1);
-    r.next_price = np; r.ci_lo = lo; r.ci_hi = hi;
-    r.interval_low = lo; r.interval_high = hi;
-    // The nominal width comes from training errors; count how often it held on test days.
-    r.interval_test_hits = sum(abs(r.y_true - r.y_pred) <= (hi - lo) / 2);
+    // Training errors understate real forecast errors, so the width comes from the test-window errors.
+    iv = calibrated_interval(r.y_true - r.y_pred, (hi - lo) / 2);
+    r.interval_calibrated = iv.calibrated;
+    r.interval_check_hits = iv.check_hits; r.interval_check_days = iv.check_days;
+    r.next_price = np; r.ci_lo = np - iv.half; r.ci_hi = np + iv.half;
+    r.interval_low = r.ci_lo; r.interval_high = r.ci_hi;
+endfunction
+
+
+function iv = calibrated_interval(errors, fitted_half)
+    // Half-width of a 95% range from past forecast errors on rows the model was not fitted on: the
+    // ceil(0.95*(m+1))-th smallest absolute error (split conformal). That rank needs m >= 19; with
+    // fewer errors the wider of the fitted width and the largest error is kept, uncalibrated.
+    // check_hits/check_days: each later day judged with the width its earlier days alone would give.
+    e = abs(errors(:)); m = size(e, "*"); MIN_ERRORS = 19;
+    iv = struct("half", max([fitted_half; e]), "calibrated", m >= MIN_ERRORS, "check_hits", 0, "check_days", 0);
+    if ~iv.calibrated then return; end
+    for j = MIN_ERRORS+1:m+1
+        past = gsort(e(1:j-1), "g", "i");
+        half = past(ceil(0.95 * j - 1e-9));
+        if j <= m then iv.check_hits = iv.check_hits + bool2s(e(j) <= half); end
+    end
+    iv.half = half; iv.check_days = m - MIN_ERRORS;
+endfunction
+
+
+function s = interval_check_text(r)
+    // How often the range held, or why that is unknown.
+    if ~r.interval_calibrated then
+        s = "not measured (too few test days)";
+    elseif r.interval_check_days == 0 then
+        s = "not measured (no test day left to check)";
+    else
+        s = "held " + string(r.interval_check_hits) + " of " + string(r.interval_check_days) + " later test days (" + ..
+            fmt_pct(100 * r.interval_check_hits / r.interval_check_days, 0) + ")";
+    end
 endfunction
 
 
@@ -2029,20 +2061,16 @@ function lines = format_model_results(r, naive_r, sig, validated)
     lines = [ ..
         "Model:            " + r.name; ..
         "Prediction:       " + fmt_num(r.next_price, 2) + "  (next close)"];
-    if r.model_type == "ES" then
-        lines = [lines; "Forecast band:   [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (approx. +/-1.96 s_e)"];
-    elseif r.model_type == "NAIVE" then
-        lines = [lines; "Baseline band:   [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (random walk +/-1.96 s_e)"];
-    elseif r.model_type == "RIDGE" then
-        lines = [lines; "Nominal 95% PI:   [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (L2 leverage-adj)"];
+    rng = "[" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]";
+    if r.interval_calibrated then
+        lines = [lines; "95% range:        " + rng + "  (from " + string(r.n_test) + " past errors)"];
     else
-        lines = [lines; "Nominal 95% PI:   [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (leverage-adjusted)"];
+        lines = [lines; "Rough range:      " + rng + "  (NOT calibrated: " + string(r.n_test) + " test days, needs 19)"];
     end
     theil_str = "n/a";
     if isfield(m, "theil_u2") then theil_str = fmt_num(m.theil_u2, 4) + "  (vs naive; 1 = same, lower is better)"; end
     lines = [lines; ..
-        "Range check:      this width held " + string(r.interval_test_hits) + " of " + string(r.n_test) + ..
-            " test days (" + fmt_pct(100 * r.interval_test_hits / r.n_test, 0) + ")"; ..
+        "Range check:      " + interval_check_text(r); ..
         "Current close:    " + fmt_num(sig.current_price, 2) + "  (" + fmt_signed_pct(sig.pct_change, 2) + " predicted)"; ..
         "Signal:           " + sig.action + "  (BUY >= " + fmt_num(sig.buy_thr, 2) + "%, SELL <= " + fmt_num(sig.sell_thr, 2) + "%)"; ..
         "Actual/Test RMSE: " + fmt_num(m.rmse, 4); ..
@@ -2454,8 +2482,7 @@ function lines = model_info_text(model_type, ar_lookback, es_alpha, es_beta)
             "Mathematical advantages over OLS:"; ..
             "  - Regularization penalty eliminates multicollinearity breakdowns"; ..
             "  - Shrinks coefficient variance, stabilizing out-of-sample predictions"; ..
-            "  - Generates approximate leverage-adjusted 95% prediction intervals using"; ..
-            "    effective degrees of freedom: df_eff = n - Tr(2H - H*H'')"; " "; ..
+            "  - The 95% range comes from past forecast errors on the test window"; " "; ..
             "Limitations:"; ..
             "  - Linear combination in feature space; does not capture jump diffusions"; ..
             "  - Regularization parameter lambda shrinks coefficients toward zero,"; ..
@@ -2482,9 +2509,9 @@ function s = csv_text(v)
 endfunction
 
 
-function s = interval_label(model_type)
-    // Chart wording: ES and Naive carry a residual band, not a true prediction interval.
-    if or(model_type == ["ES", "NAIVE"]) then s = "approx. band"; else s = "95% PI"; end
+function s = interval_label(r)
+    // Chart wording: only a range calibrated on enough past errors is called 95%.
+    if r.interval_calibrated then s = "95% range"; else s = "rough range"; end
 endfunction
 
 
@@ -2657,23 +2684,16 @@ function export_results_csv(path, rep)
     L = append_line(L, "Naive_RMSE," + safe_str(rep.naive.metrics.rmse));
     L = append_line(L, "Current_Price," + safe_str(rep.signal.current_price));
     L = append_line(L, "Predicted_Next_Price," + safe_str(r.next_price));
-    if r.model_type == "ES" then
-        L = append_line(L, "Interval_Type,Approximate Residual Band (+/-1.96 s_e; NOT a true prediction interval)");
-        L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
-        L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
-    elseif r.model_type == "NAIVE" then
-        L = append_line(L, "Interval_Type,Baseline Random-Walk Band (+/-1.96 s_e; NOT a true prediction interval)");
-        L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
-        L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
-    elseif r.model_type == "RIDGE" then
-        L = append_line(L, "Interval_Type,95% Prediction Interval (L2-regularized leverage-adjusted Student-t)");
+    if r.interval_calibrated then
+        L = append_line(L, "Interval_Type,95% Range (split conformal on " + string(r.n_test) + " past forecast errors)");
         L = append_line(L, "Prediction_Interval_95_Low," + safe_str(r.ci_lo));
         L = append_line(L, "Prediction_Interval_95_High," + safe_str(r.ci_hi));
     else
-        L = append_line(L, "Interval_Type,95% Prediction Interval (leverage-adjusted Student-t)");
-        L = append_line(L, "Prediction_Interval_95_Low," + safe_str(r.ci_lo));
-        L = append_line(L, "Prediction_Interval_95_High," + safe_str(r.ci_hi));
+        L = append_line(L, "Interval_Type,Rough Range (NOT calibrated; fewer than 19 test days)");
+        L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
+        L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
     end
+    L = append_line(L, "Interval_Check," + interval_check_text(r));
     L = append_line(L, "Predicted_Change_pct," + safe_str(rep.signal.pct_change));
     L = append_line(L, "Signal," + safe_str(rep.signal.action));
     L = append_line(L, "Buy_Threshold_pct," + safe_str(cfg.buy));

@@ -46,8 +46,8 @@ Automated coverage that does **not** replace this list:
 - [ ] Choose Linear Regression, AR Time-Series, Exponential Smoothing; click **Run Analysis**.
 - [ ] Status shows "Training ...", "Updating dashboard...", then "Analysis complete." (green).
 - [ ] Main chart shows training context, actual, predicted, 20-day MA, train/test divider, next-day forecast marker,
-      and exact **95% prediction interval whiskers**; the colour key above it matches.
-- [ ] Model Results lists model, prediction with 95% interval [ci_lo, ci_hi], current close, signal, test RMSE, MAE, MAPE, R^2, direction accuracy,
+      and the **95% range whisker**; the colour key above it matches.
+- [ ] Model Results lists model, prediction with 95% range [ci_lo, ci_hi] and range check, current close, signal, test RMSE, MAE, MAPE, R^2, direction accuracy,
       naive RMSE and the "beats / does NOT beat naive" verdict, train/test samples, model status (READY).
 - [ ] Toggle "Show 20-day moving average": the MA line appears/disappears without re-running.
 - [ ] Changing the model clears results (status says so) and disables Run Backtest / Export.
@@ -81,7 +81,7 @@ Automated coverage that does **not** replace this list:
 
 ## G. Export
 - [ ] **Export Results** > `.txt`: report with V3 branding, Scilab platform version, data quality, parameters, results,
-      exact 95% prediction intervals, comparison, ranking, walk-forward dispersion, assumptions, backtest realism metrics,
+      95% ranges with their check, comparison, ranking, walk-forward dispersion, assumptions, backtest realism metrics,
       dynamic research interpretation, plus companion CSV tables (`_predictions.csv`, `_comparison.csv`,
       `_walkforward.csv`, `_backtest.csv`) next to it.
 - [ ] Exporting twice to the same name creates `_2` files; nothing is overwritten.

@@ -241,13 +241,18 @@ assert_true(m_ar.ci_hi > m_ar.ci_lo, "AR 95% prediction interval upper > lower")
 assert_true(m_ar.model.df > 0, "AR degrees of freedom is positive");
 assert_true(m_ar.model.train_residual_std > 0, "AR residual standard error is strictly positive");
 
-// The width is nominal: count how often it held on the test window
-for m_cov = list(m_naive, m_ar, m_es, m_ridge)
-    n_held = 0;
-    for i_cov = 1:m_cov.n_test
-        if abs(m_cov.y_true(i_cov) - m_cov.y_pred(i_cov)) <= (m_cov.ci_hi - m_cov.ci_lo) / 2 then n_held = n_held + 1; end
+// Replay what the app does on each of the last 150 days: fit on the first 80% of the rows known that
+// day, forecast the next close, then see whether it fell inside the range.
+for f_cov = ["tech_growth_stock", "volatile_stock", "blue_chip_stock"]
+    d_cov = load_dataset(_DIR + "sample_data/" + f_cov + ".csv");
+    for k_cov = ["LR", "AR", "RIDGE", "ES", "NAIVE"]
+        n_held = 0;
+        for t_cov = d_cov.n-150:d_cov.n-1
+            r_cov = run_model(slice_data(d_cov, t_cov), k_cov, round(t_cov * 0.8), 10, 0.3, 0.1, 1.0);
+            n_held = n_held + bool2s(d_cov.close(t_cov+1) >= r_cov.ci_lo & d_cov.close(t_cov+1) <= r_cov.ci_hi);
+        end
+        assert_true(n_held >= 135, msprintf("%s %s: 95%% range held on %d of 150 replayed days (%.1f%%), at least 90%% needed", f_cov, k_cov, n_held, n_held / 1.5));
     end
-    assert_true(m_cov.interval_test_hits == n_held, m_cov.label + " interval_test_hits matches a day-by-day count");
 end
 
 

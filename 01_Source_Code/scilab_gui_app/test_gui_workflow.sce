@@ -32,7 +32,7 @@ for k = 1:3
     on_run_analysis();
     ck(has(app_state.analysis) & app_state.analysis.metrics.rmse > 0, "model " + string(k) + ": Run Analysis -> " + app_state.analysis.name);
     ck(size(gui.ax_main.children, "*") >= 4, "model " + string(k) + ": main chart drawn inside the main figure");
-    ck((strindex(get(gui.key_main, "string"), "95% PI") == []) == (k == 3), "model " + string(k) + ": chart key says 95% PI only for true prediction intervals");
+    ck((strindex(get(gui.key_main, "string"), "95% range") <> []) == app_state.analysis.interval_calibrated, "model " + string(k) + ": chart key says 95% only for a calibrated range");
 end
 ck(size(winsid(), "*") == 1, "after 3 analyses: still exactly one window");
 ck(en(gui.btn_backtest) == "on" & en(gui.btn_export) == "on", "after analysis: Run Backtest and Export enabled");

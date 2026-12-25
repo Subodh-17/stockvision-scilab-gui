@@ -262,16 +262,18 @@ lines_aapl = ee_generate_offline_explanation(snap_aapl);
 text_aapl = strcat(lines_aapl, " ");
 assert_true(strindex(text_aapl, "StockVision Mock") <> [] & strindex(text_aapl, "Twelve Data") == [], "Briefing on mock data names the mock, never Twelve Data");
 
-// ES carries a residual band only: briefing and AI prompt must not claim a 95% prediction interval
+// The mock has 12 test days, too few to calibrate: briefing and AI prompt must not claim a 95% prediction interval
 r_es_b = run_model(d_aapl, "ES", round(d_aapl.n * 0.8), 10, 0.3, 0.1);
 snap_es_b = ee_build_snapshot(d_aapl, r_es_b, nv_aapl, [], [], [], params);
 text_es_b = strcat(ee_generate_offline_explanation(snap_es_b), " ");
 assert_true(strindex(text_es_b, "NOT a true prediction interval") <> [] & strindex(text_es_b, "95 out of") == [] & ..
-            strindex(text_es_b, "95% Forecast Band") == [] & strindex(text_es_b, "95% nominal") == [], ..
-            "ES briefing describes an approximate band, not a 95% prediction interval");
-assert_true(strindex(ee_build_grounding_prompt(snap_es_b), "NOT a 95% prediction interval") <> [], "ES grounding prompt labels the band as approximate");
+            strindex(text_es_b, "95% Forecast Band") == [] & strindex(text_es_b, "95% target") == [], ..
+            "short-history briefing describes a rough range, not a 95% prediction interval");
+assert_true(strindex(ee_build_grounding_prompt(snap_es_b), "NOT a 95% prediction interval") <> [], "short-history grounding prompt labels the range as rough");
 assert_true(strindex(text_aapl, "95 out of") == [], "briefing does not promise that 95 of 100 closes fall inside the band");
-assert_true(strindex(text_aapl, "95% Forecast Band") <> [] & strindex(text_aapl, "95% nominal") <> [], "Ridge briefing keeps its 95% prediction interval wording");
+text_tech = strcat(ee_generate_offline_explanation(snap_tech), " ");
+assert_true(strindex(text_tech, "95% Forecast Band") <> [] & strindex(text_tech, "95% target; measured: held ") <> [], "calibrated briefing states the 95% target and the measured count");
+assert_true(strindex(ee_build_grounding_prompt(snap_tech), "95% Range (measured: held ") <> [], "calibrated grounding prompt carries the measured count");
 
 
 // ============================================================================
