@@ -26,7 +26,7 @@ Phase 5 conducts an independent statistical integrity audit of StockVision Scila
    - Verified that directional accuracy correctly excludes flat actual days and treats flat predictions during non-zero market moves as incorrect.
    - Backtest execution lag, one-day delay, and transaction drag ($0.15\%$ total entry and exit cost) were independently verified against exact manual calculations.
 4. **Expanded Automated Coverage**:
-   - Created [`test_statistical_integrity_phase5.sce`](01_Source_Code/scilab_gui_app/test_statistical_integrity_phase5.sce) containing **54 new statistical integrity assertions** (0 failures), bringing total test coverage to **667 passing assertions**.
+   - Created [`test_statistical_integrity_phase5.sce`](../../01_Source_Code/scilab_gui_app/test_statistical_integrity_phase5.sce) containing **54 new statistical integrity assertions** (0 failures), bringing total test coverage to **667 passing assertions**.
 
 ---
 
@@ -161,7 +161,7 @@ Using a small 5-point deterministic test fixture ($y_{\text{true}} = [100, 102, 
 
 ## 5. Automated Regression Test Suite (`test_statistical_integrity_phase5.sce`)
 
-To permanently protect against mathematical regressions, test suite [`test_statistical_integrity_phase5.sce`](01_Source_Code/scilab_gui_app/test_statistical_integrity_phase5.sce) was added to the repository:
+To permanently protect against mathematical regressions, test suite [`test_statistical_integrity_phase5.sce`](../../01_Source_Code/scilab_gui_app/test_statistical_integrity_phase5.sce) was added to the repository:
 
 | Group | Subsystem Tested | Assertions | Status |
 | :---: | :--- | :---: | :---: |
@@ -183,12 +183,12 @@ To permanently protect against mathematical regressions, test suite [`test_stati
 
 | Suite File | Checks | Exit Code | Result |
 | :--- | :---: | :---: | :---: |
-| [`test_model_engine.sce`](01_Source_Code/scilab_gui_app/test_model_engine.sce) | 311 | `0` | PASS |
-| [`test_market_data_adapter.sce`](01_Source_Code/scilab_gui_app/test_market_data_adapter.sce) | 70 | `0` | PASS |
-| [`test_gui_workflow.sce`](01_Source_Code/scilab_gui_app/test_gui_workflow.sce) | 56 | `0` | PASS |
-| [`test_forecasting_phase2.sce`](01_Source_Code/scilab_gui_app/test_forecasting_phase2.sce) | 93 | `0` | PASS |
-| [`test_explanation_engine.sce`](01_Source_Code/scilab_gui_app/test_explanation_engine.sce) | 83 | `0` | PASS |
-| [`test_statistical_integrity_phase5.sce`](01_Source_Code/scilab_gui_app/test_statistical_integrity_phase5.sce) | 54 | `0` | PASS |
+| [`test_model_engine.sce`](../../01_Source_Code/scilab_gui_app/test_model_engine.sce) | 311 | `0` | PASS |
+| [`test_market_data_adapter.sce`](../../01_Source_Code/scilab_gui_app/test_market_data_adapter.sce) | 70 | `0` | PASS |
+| [`test_gui_workflow.sce`](../../01_Source_Code/scilab_gui_app/test_gui_workflow.sce) | 56 | `0` | PASS |
+| [`test_forecasting_phase2.sce`](../../01_Source_Code/scilab_gui_app/test_forecasting_phase2.sce) | 93 | `0` | PASS |
+| [`test_explanation_engine.sce`](../../01_Source_Code/scilab_gui_app/test_explanation_engine.sce) | 83 | `0` | PASS |
+| [`test_statistical_integrity_phase5.sce`](../../01_Source_Code/scilab_gui_app/test_statistical_integrity_phase5.sce) | 54 | `0` | PASS |
 | **TOTAL PASSING ASSERTIONS** | **667** | `0` | **PASS (100%)** |
 
 ---

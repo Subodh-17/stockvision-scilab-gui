@@ -228,9 +228,9 @@ assert_near(norm(m_naive.y_true - m_ridge.y_true), 0.0, 1e-12, "Naive and Ridge 
 
 
 // ============================================================================
-// Group 7: Prediction Interval Coverage Calibration
+// Group 7: Prediction Interval Checks and Measured Test Coverage
 // ============================================================================
-mprintf("\n--- Group 7: Prediction Interval Calibration ---\n");
+mprintf("\n--- Group 7: Prediction Interval Checks and Measured Test Coverage ---\n");
 // Ridge prediction interval width and degrees of freedom
 assert_true(m_ridge.ci_hi > m_ridge.ci_lo, "Ridge 95% prediction interval upper > lower");
 assert_true(m_ridge.model.df > 0, "Ridge effective degrees of freedom is positive");
@@ -241,26 +241,36 @@ assert_true(m_ar.ci_hi > m_ar.ci_lo, "AR 95% prediction interval upper > lower")
 assert_true(m_ar.model.df > 0, "AR degrees of freedom is positive");
 assert_true(m_ar.model.train_residual_std > 0, "AR residual standard error is strictly positive");
 
+// Replay what the app does on each of the last 150 days: fit on the first 80% of the rows known that
+// day, forecast the next close, then see whether it fell inside the range.
+for f_cov = ["tech_growth_stock", "volatile_stock", "blue_chip_stock"]
+    d_cov = load_dataset(_DIR + "sample_data/" + f_cov + ".csv");
+    for k_cov = ["LR", "AR", "RIDGE", "ES", "NAIVE"]
+        n_held = 0;
+        for t_cov = d_cov.n-150:d_cov.n-1
+            r_cov = run_model(slice_data(d_cov, t_cov), k_cov, round(t_cov * 0.8), 10, 0.3, 0.1, 1.0);
+            n_held = n_held + bool2s(d_cov.close(t_cov+1) >= r_cov.ci_lo & d_cov.close(t_cov+1) <= r_cov.ci_hi);
+        end
+        assert_true(n_held >= 135, msprintf("%s %s: 95%% range held on %d of 150 replayed days (%.1f%%), at least 90%% needed", f_cov, k_cov, n_held, n_held / 1.5));
+    end
+end
+
 
 // ============================================================================
-// Group 8: Backtest Timing, Execution Lag & Transaction Drag
+// Group 8: Backtest Timing & Transaction Drag
 // ============================================================================
 mprintf("\n--- Group 8: Backtesting Timing & Friction Accounting ---\n");
-// Hand calculation fixture for backtest (3-day sequence verifying 1-day execution lag):
-// Capital = 100,000, Cost = 0.1%, Slippage = 0.05% -> Drag = 0.15% (0.0015)
-// Day 1: close = 100, not in position.
-// Day 2: close = 102, pred = 103 (+3% vs Day 1 close -> BUY signal).
-//        Position entered at CLOSE of Day 2: entry cost paid = 100,000 * 0.0015 = 150.
-//        Day 2 ending equity = 100,000 - 150 = 99,850.00.
-// Day 3: close = 104.04 (+2% vs Day 2 close 102). In position for Day 2->3 move.
-//        Equity after Day 3 = 99,850 * 1.02 = 101,847.00.
+// Capital = 100,000, cost 0.1% + slippage 0.05% = 0.15%.
+// Forecast of day 2 is 103 (+3%): BUY at the close of day 1, cost 150, equity 99,850.
+// Day 2: 99,850 * 1.02 = 101,847. Day 3: 101,847 * 1.02 = 103,883.94.
 y_act_bt = [100; 102; 104.04];
 y_prd_bt = [100; 103; 102];
 bt_hand = run_backtest(y_act_bt, y_prd_bt, 0.5, -0.5, 100000, 0.1, 0.05);
 
 assert_near(bt_hand.total_costs_paid, 150.0, 1e-8, "Backtest entry cost matches hand calculation 150.00");
-assert_near(bt_hand.strategy_value(2), 99850.0, 1e-6, "Backtest Day 2 ending capital reflects entry cost deduction without premature day return");
-assert_near(bt_hand.strategy_value(3), 101847.0, 1e-6, "Backtest Day 3 ending capital matches lagged execution hand calculation 101,847.00");
+assert_near(bt_hand.strategy_value(1), 99850.0, 1e-6, "Backtest: the entry cost is paid at the close of day 1");
+assert_near(bt_hand.strategy_value(2), 101847.0, 1e-6, "Backtest: day 2 matches the hand calculation 101,847.00");
+assert_near(bt_hand.strategy_value(3), 103883.94, 1e-6, "Backtest: day 3 matches the hand calculation 103,883.94");
 assert_equal(bt_hand.n_trades, 1, "Exactly 1 BUY trade executed on signal");
 assert_equal(bt_hand.position(2), 1, "Position held on Day 2 following Day 1 BUY execution");
 

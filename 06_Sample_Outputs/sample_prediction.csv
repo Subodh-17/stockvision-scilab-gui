@@ -1,7 +1,7 @@
 Metric,Value
 Application,StockVision V3
 Platform,scilab-2026.1.0
-Timestamp,2026-12-24 18:26:30
+Timestamp,2026-12-25 23:46:55
 Dataset,Tech Growth Stock (synthetic)
 Date_First,2024-01-01
 Date_Last,2025-02-21
@@ -25,11 +25,12 @@ Prediction_Accuracy_pct,98.675146
 Naive_RMSE,2.5810353
 Current_Price,171.36329
 Predicted_Next_Price,172.51491
-Interval_Type,95% Prediction Interval (leverage-adjusted Student-t)
-Prediction_Interval_95_Low,168.29639
-Prediction_Interval_95_High,176.73344
+Interval_Type,95% Range (split conformal on 60 past forecast errors)
+Prediction_Interval_95_Low,166.92837
+Prediction_Interval_95_High,178.10145
+Interval_Check,held 41 of 41 later test days (100%)
 Predicted_Change_pct,0.6720378
-Signal,BUY
+Signal,NO SIGNAL
 Buy_Threshold_pct,0.5
 Sell_Threshold_pct,-0.5
 WalkForward_RMSE_Naive,2.4551011

@@ -1317,8 +1317,51 @@ function r = run_model(data, model_type, split_cal, ar_lookback, es_alpha, es_be
     r.model = model; r.metrics = ev;
     r.y_true = y_true(:); r.y_pred = ev.y_pred(:); r.y_prev = y_prev(:);
     r.n_test = size(y_true, 1);
-    r.next_price = np; r.ci_lo = lo; r.ci_hi = hi;
-    r.interval_low = lo; r.interval_high = hi;
+    // Training errors understate real forecast errors, so the width comes from the test-window errors.
+    iv = calibrated_interval(r.y_true - r.y_pred, (hi - lo) / 2);
+    r.interval_calibrated = iv.calibrated;
+    r.interval_check_hits = iv.check_hits; r.interval_check_days = iv.check_days;
+    r.next_price = np; r.ci_lo = np - iv.half; r.ci_hi = np + iv.half;
+    r.interval_low = r.ci_lo; r.interval_high = r.ci_hi;
+endfunction
+
+
+function iv = calibrated_interval(errors, fitted_half)
+    // Half-width of a 95% range from past forecast errors on rows the model was not fitted on: the
+    // ceil(0.95*(m+1))-th smallest absolute error (split conformal). That rank needs m >= 19; with
+    // fewer errors the wider of the fitted width and the largest error is kept, uncalibrated.
+    // check_hits/check_days: each later day judged with the width its earlier days alone would give.
+    e = abs(errors(:));
+    e = e(~isnan(e) & ~isinf(e));
+    m = size(e, "*"); MIN_ERRORS = 19;
+    base = fitted_half;
+    if isnan(base) | isinf(base) then base = 0; end
+    if m == 0 then
+        fallback = base;
+    else
+        fallback = max([base; e]);
+    end
+    iv = struct("half", fallback, "calibrated", m >= MIN_ERRORS, "check_hits", 0, "check_days", 0);
+    if ~iv.calibrated then return; end
+    for j = MIN_ERRORS+1:m+1
+        past = gsort(e(1:j-1), "g", "i");
+        half = past(ceil(0.95 * j - 1e-9));
+        if j <= m then iv.check_hits = iv.check_hits + bool2s(e(j) <= half); end
+    end
+    iv.half = half; iv.check_days = m - MIN_ERRORS;
+endfunction
+
+
+function s = interval_check_text(r)
+    // How often the range held, or why that is unknown.
+    if ~r.interval_calibrated then
+        s = "not measured (too few test days)";
+    elseif r.interval_check_days == 0 then
+        s = "not measured (no test day left to check)";
+    else
+        s = "held " + string(r.interval_check_hits) + " of " + string(r.interval_check_days) + " later test days (" + ..
+            fmt_pct(100 * r.interval_check_hits / r.interval_check_days, 0) + ")";
+    end
 endfunction
 
 
@@ -1694,11 +1737,15 @@ endfunction
 // ---------------------------------------------------------------------------
 // 6. Signals and backtest
 // ---------------------------------------------------------------------------
-function signal = generate_signal(current_price, predicted_price, buy_threshold, sell_threshold)
+function signal = generate_signal(current_price, predicted_price, buy_threshold, sell_threshold, theil_u2)
     // BUY / SELL / HOLD from the predicted % change. SELL means "exit a long
-    // position": the app never shorts.
+    // position": the app never shorts. Optional theil_u2 = the model's test RMSE
+    // over the naive one: at 1 or more the model has shown no skill, so no signal.
+    if argn(2) < 5 then theil_u2 = %nan; end
     pct_change = (predicted_price - current_price) / current_price * 100;
-    if pct_change >= buy_threshold then
+    if theil_u2 >= 1 then
+        action = "NO SIGNAL";
+    elseif pct_change >= buy_threshold then
         action = "BUY";
     elseif pct_change <= sell_threshold then
         action = "SELL";
@@ -1766,10 +1813,11 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
     // Long-only, all-in/all-out simulation over the evaluation window.
     // y_pred(i) is the forecast of y_actual(i) made with data through i-1.
     //
-    // Timing: the signal at day i (forecast vs close(i-1)) trades at the
-    // close of day i and only exposes the portfolio to returns from day i+1.
-    // The loop books day i's return BEFORE deciding day i's signal, so a
-    // signal can never earn a return that already happened.
+    // Timing: the forecast of day i trades at the close of day i-1 and earns
+    // day i's return, the period it predicts. Only y_pred(i) and closes up to
+    // i-1 decide, never y_actual(i). position(i) = 1 if that return was earned.
+    // shortcut: assumes a fill at the same close the forecast uses; needs open
+    // prices in the result struct to trade at the next open instead.
     //
     // Costs: (transaction_cost_pct + slippage_pct)/100 of portfolio value is
     // deducted on every executed BUY and SELL. Buy & hold is invested from
@@ -1789,7 +1837,7 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
     n = size(y_actual, 1);
     strategy_value = zeros(n, 1);
     buyhold_value = zeros(n, 1);
-    position = zeros(n, 1);          // 1 if long after day i's trade
+    position = zeros(n, 1);
     in_position = %f;
     n_trades = 0;
     entry_price = %nan; entry_idx = 0;
@@ -1800,44 +1848,34 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
     buyhold_value(1) = starting_capital * (1 - cost_frac);
 
     for i = 2:n
-        day_return = (y_actual(i) - y_actual(i-1)) / y_actual(i-1);
-
-        if in_position then
-            strategy_value(i) = strategy_value(i-1) * (1 + day_return);
-        else
-            strategy_value(i) = strategy_value(i-1);
-        end
-        buyhold_value(i) = buyhold_value(i-1) * (1 + day_return);
-
         prev_price = y_actual(i-1);
         pct = (y_pred(i) - prev_price) / prev_price * 100;
-        if pct >= buy_threshold then
-            action = "BUY";
-        elseif pct <= sell_threshold then
-            action = "SELL";
-        else
-            action = "HOLD";
-        end
-
-        if action == "BUY" & ~in_position then
-            cost_amt = strategy_value(i) * cost_frac;
-            strategy_value(i) = strategy_value(i) - cost_amt;
+        if pct >= buy_threshold & ~in_position then
+            cost_amt = strategy_value(i-1) * cost_frac;
+            strategy_value(i-1) = strategy_value(i-1) - cost_amt;
             total_costs_paid = total_costs_paid + cost_amt;
             in_position = %t;
             n_trades = n_trades + 1;
-            entry_price = y_actual(i); entry_idx = i;
-        elseif action == "SELL" & in_position then
-            cost_amt = strategy_value(i) * cost_frac;
-            strategy_value(i) = strategy_value(i) - cost_amt;
+            entry_price = prev_price; entry_idx = i - 1;
+        elseif pct <= sell_threshold & in_position then
+            cost_amt = strategy_value(i-1) * cost_frac;
+            strategy_value(i-1) = strategy_value(i-1) - cost_amt;
             total_costs_paid = total_costs_paid + cost_amt;
             in_position = %f;
             n_trades = n_trades + 1;
-            g = (y_actual(i) - entry_price) / entry_price;
+            g = (prev_price - entry_price) / entry_price;
             trade_gross = [trade_gross; g];
             trade_net = [trade_net; (1 + g) * (1 - cost_frac)^2 - 1];   // entry + exit cost
-            trade_entry = [trade_entry; entry_idx]; trade_exit = [trade_exit; i];
+            trade_entry = [trade_entry; entry_idx]; trade_exit = [trade_exit; i - 1];
         end
-        if in_position then position(i) = 1; end
+
+        day_factor = y_actual(i) / prev_price;
+        buyhold_value(i) = buyhold_value(i-1) * day_factor;
+        strategy_value(i) = strategy_value(i-1);
+        if in_position then
+            strategy_value(i) = strategy_value(i) * day_factor;
+            position(i) = 1;
+        end
     end
 
     s_stats = equity_stats(strategy_value);
@@ -1914,7 +1952,6 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
     bt.slippage_pct = slippage_pct;
     bt.buy_threshold = buy_threshold; bt.sell_threshold = sell_threshold;
     bt.n_days = n_days;
-    bt.exec_lag_days = 1;
     bt.exposure_pct = exposure_pct;
     bt.total_costs_paid = total_costs_paid;
     bt.buyhold_costs_paid = buyhold_costs_paid;
@@ -2023,28 +2060,28 @@ endfunction
 function lines = format_model_results(r, naive_r, sig, validated)
     // Single-model panel: forecast, test metrics, baseline check, status.
     m = r.metrics;
-    if validated then status = "VALIDATED (walk-forward run)"; else status = "READY"; end
+    if validated then status = "WALK-FORWARD DONE (see comparison)"; else status = "READY"; end
     lines = [ ..
         "Model:            " + r.name; ..
         "Prediction:       " + fmt_num(r.next_price, 2) + "  (next close)"];
-    if r.model_type == "ES" then
-        lines = [lines; "Forecast band:   [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (approx. +/-1.96 s_e)"];
-    elseif r.model_type == "NAIVE" then
-        lines = [lines; "Baseline band:   [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (random walk +/-1.96 s_e)"];
-    elseif r.model_type == "RIDGE" then
-        lines = [lines; "Forecast 95% PI:  [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (L2 leverage-adj)"];
+    rng = "[" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]";
+    if r.interval_calibrated then
+        lines = [lines; "95% range:        " + rng + "  (from " + string(r.n_test) + " past errors)"];
     else
-        lines = [lines; "Forecast 95% PI:  [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (leverage-adjusted)"];
+        lines = [lines; "Rough range:      " + rng + "  (NOT calibrated: " + string(r.n_test) + " test days, needs 19)"];
     end
     theil_str = "n/a";
-    if isfield(m, "theil_u") then theil_str = fmt_num(m.theil_u, 4); end
+    if isfield(m, "theil_u2") then theil_str = fmt_num(m.theil_u2, 4) + "  (vs naive; 1 = same, lower is better)"; end
+    sig_note = "  (BUY >= " + fmt_num(sig.buy_thr, 2) + "%, SELL <= " + fmt_num(sig.sell_thr, 2) + "%)";
+    if sig.action == "NO SIGNAL" then sig_note = "  (no better than the naive guess)"; end
     lines = [lines; ..
+        "Range check:      " + interval_check_text(r); ..
         "Current close:    " + fmt_num(sig.current_price, 2) + "  (" + fmt_signed_pct(sig.pct_change, 2) + " predicted)"; ..
-        "Signal:           " + sig.action + "  (BUY >= " + fmt_num(sig.buy_thr, 2) + "%, SELL <= " + fmt_num(sig.sell_thr, 2) + "%)"; ..
+        "Signal:           " + sig.action + sig_note; ..
         "Actual/Test RMSE: " + fmt_num(m.rmse, 4); ..
         "MAE:              " + fmt_num(m.mae, 4); ..
         "MAPE:             " + fmt_pct(m.mape, 3); ..
-        "Theil''s U:         " + theil_str; ..
+        "Theil''s U2:       " + theil_str; ..
         "R^2:              " + fmt_num(m.r2, 4); ..
         "Direction acc.:   " + fmt_pct(m.dir_acc, 1)];
     if r.model_type == "NAIVE" then
@@ -2057,7 +2094,8 @@ function lines = format_model_results(r, naive_r, sig, validated)
         lines = [lines; "Naive RMSE:       " + fmt_num(naive_r.metrics.rmse, 4) + "  -> zero baseline error (flat test prices)"];
     end
     lines = [lines; ..
-        "Train samples:    " + string(r.n_train); ..
+        "Train samples:    " + string(r.n_train) + "  (first " + string(r.split_cal) + " of " + ..
+            string(r.split_cal + r.n_test) + " rows; not refitted)"; ..
         "Test samples:     " + string(r.n_test); ..
         "Model status:     " + status];
     if isfield(r, "is_rank_deficient") & r.is_rank_deficient then
@@ -2234,9 +2272,10 @@ function lines = format_assumptions(p)
     lines = [ ..
         "Initial capital:  " + fmt_num(p.capital, 2); ..
         "Costs per trade:  " + fmt_num(p.cost, 3) + "% transaction + " + fmt_num(p.slip, 3) + "% slippage"; ..
-        "Signal lag:       signal uses data through close of day T;"; ..
-        "                  trade at close of T+1; first return"; ..
-        "                  earned is T+1 -> T+2 (no look-ahead)"; ..
+        "Timing:           forecast of day T+1 uses data through close T;"; ..
+        "                  trade at close T; the return earned is"; ..
+        "                  T -> T+1, the day that was forecast"; ..
+        "Fill price:       optimistic: assumes a trade at that same close"; ..
         "Position rule:    long-only, all-in/all-out; no shorting,"; ..
         "                  no leverage, no interest on cash"; ..
         "Entry/exit:       BUY if forecast >= " + fmt_signed_pct(p.buy, 2) + ", SELL if <= " + fmt_signed_pct(p.sell, 2); ..
@@ -2350,7 +2389,7 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
     // 5. Backtest context if available
     if typeof(bt) == "st" then
         lines = [lines; " "; "5. BACKTEST SUMMARY & IMPLEMENTATION REALISM:"];
-        lines = [lines; "   Simulated with 1-day execution lag, " + fmt_num(bt.transaction_cost_pct, 2) + "% cost, " + ..
+        lines = [lines; "   Each trade covers the day it forecasts and fills at the close; " + fmt_num(bt.transaction_cost_pct, 2) + "% cost, " + ..
                  fmt_num(bt.slippage_pct, 2) + "% slippage."];
         lines = [lines; "   Strategy return: " + fmt_signed_pct(bt.strategy_return_pct, 2) + ..
                  " vs Buy & Hold: " + fmt_signed_pct(bt.buyhold_return_pct, 2) + "."];
@@ -2449,8 +2488,7 @@ function lines = model_info_text(model_type, ar_lookback, es_alpha, es_beta)
             "Mathematical advantages over OLS:"; ..
             "  - Regularization penalty eliminates multicollinearity breakdowns"; ..
             "  - Shrinks coefficient variance, stabilizing out-of-sample predictions"; ..
-            "  - Generates approximate leverage-adjusted 95% prediction intervals using"; ..
-            "    effective degrees of freedom: df_eff = n - Tr(2H - H*H'')"; " "; ..
+            "  - The 95% range comes from past forecast errors on the test window"; " "; ..
             "Limitations:"; ..
             "  - Linear combination in feature space; does not capture jump diffusions"; ..
             "  - Regularization parameter lambda shrinks coefficients toward zero,"; ..
@@ -2477,9 +2515,9 @@ function s = csv_text(v)
 endfunction
 
 
-function s = interval_label(model_type)
-    // Chart wording: ES and Naive carry a residual band, not a true prediction interval.
-    if or(model_type == ["ES", "NAIVE"]) then s = "approx. band"; else s = "95% PI"; end
+function s = interval_label(r)
+    // Chart wording: only a range calibrated on enough past errors is called 95%.
+    if r.interval_calibrated then s = "95% range"; else s = "rough range"; end
 endfunction
 
 
@@ -2652,23 +2690,16 @@ function export_results_csv(path, rep)
     L = append_line(L, "Naive_RMSE," + safe_str(rep.naive.metrics.rmse));
     L = append_line(L, "Current_Price," + safe_str(rep.signal.current_price));
     L = append_line(L, "Predicted_Next_Price," + safe_str(r.next_price));
-    if r.model_type == "ES" then
-        L = append_line(L, "Interval_Type,Approximate Residual Band (+/-1.96 s_e; NOT a true prediction interval)");
-        L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
-        L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
-    elseif r.model_type == "NAIVE" then
-        L = append_line(L, "Interval_Type,Baseline Random-Walk Band (+/-1.96 s_e; NOT a true prediction interval)");
-        L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
-        L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
-    elseif r.model_type == "RIDGE" then
-        L = append_line(L, "Interval_Type,95% Prediction Interval (L2-regularized leverage-adjusted Student-t)");
+    if r.interval_calibrated then
+        L = append_line(L, "Interval_Type,95% Range (split conformal on " + string(r.n_test) + " past forecast errors)");
         L = append_line(L, "Prediction_Interval_95_Low," + safe_str(r.ci_lo));
         L = append_line(L, "Prediction_Interval_95_High," + safe_str(r.ci_hi));
     else
-        L = append_line(L, "Interval_Type,95% Prediction Interval (leverage-adjusted Student-t)");
-        L = append_line(L, "Prediction_Interval_95_Low," + safe_str(r.ci_lo));
-        L = append_line(L, "Prediction_Interval_95_High," + safe_str(r.ci_hi));
+        L = append_line(L, "Interval_Type,Rough Range (NOT calibrated; fewer than 19 test days)");
+        L = append_line(L, "Rough_Band_Low_NOT_a_true_prediction_interval," + safe_str(r.ci_lo));
+        L = append_line(L, "Rough_Band_High_NOT_a_true_prediction_interval," + safe_str(r.ci_hi));
     end
+    L = append_line(L, "Interval_Check," + interval_check_text(r));
     L = append_line(L, "Predicted_Change_pct," + safe_str(rep.signal.pct_change));
     L = append_line(L, "Signal," + safe_str(rep.signal.action));
     L = append_line(L, "Buy_Threshold_pct," + safe_str(cfg.buy));
@@ -2799,7 +2830,7 @@ function rep = build_report_struct(label, data, cfg, model_key, with_backtest)
         error("build_report_struct: unknown model key [" + string(model_key) + "].");
     end
     r = cmp.results(k_idx(1));
-    sig = generate_signal(data.close($), r.next_price, cfg.buy, cfg.sell);
+    sig = generate_signal(data.close($), r.next_price, cfg.buy, cfg.sell, r.metrics.theil_u2);
     sig.current_price = data.close($); sig.buy_thr = cfg.buy; sig.sell_thr = cfg.sell;
     bt = [];
     if with_backtest then

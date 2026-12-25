@@ -46,8 +46,8 @@ Automated coverage that does **not** replace this list:
 - [ ] Choose Linear Regression, AR Time-Series, Exponential Smoothing; click **Run Analysis**.
 - [ ] Status shows "Training ...", "Updating dashboard...", then "Analysis complete." (green).
 - [ ] Main chart shows training context, actual, predicted, 20-day MA, train/test divider, next-day forecast marker,
-      and exact **95% prediction interval whiskers**; the colour key above it matches.
-- [ ] Model Results lists model, prediction with 95% interval [ci_lo, ci_hi], current close, signal, test RMSE, MAE, MAPE, R^2, direction accuracy,
+      and the **95% range whisker**; the colour key above it matches.
+- [ ] Model Results lists model, prediction with 95% range [ci_lo, ci_hi] and range check, current close, signal, test RMSE, MAE, MAPE, R^2, direction accuracy,
       naive RMSE and the "beats / does NOT beat naive" verdict, train/test samples, model status (READY).
 - [ ] Toggle "Show 20-day moving average": the MA line appears/disappears without re-running.
 - [ ] Changing the model clears results (status says so) and disables Run Backtest / Export.
@@ -61,7 +61,7 @@ Automated coverage that does **not** replace this list:
 - [ ] Switch to the **Interpretation** tab on the Info panel: displays dynamic quantitative research commentary
       covering model ranking, naive comparison, directional timing, sample power, walk-forward regime variation,
       and methodological limitations.
-- [ ] Model Status becomes VALIDATED once walk-forward has run.
+- [ ] Model status becomes WALK-FORWARD DONE once walk-forward has run.
 
 ## E. Walk-forward validation
 - [ ] Click **Walk Forward Validation**: one row per fold with test-row range and RMSE per model, plus
@@ -81,7 +81,7 @@ Automated coverage that does **not** replace this list:
 
 ## G. Export
 - [ ] **Export Results** > `.txt`: report with V3 branding, Scilab platform version, data quality, parameters, results,
-      exact 95% prediction intervals, comparison, ranking, walk-forward dispersion, assumptions, backtest realism metrics,
+      95% ranges with their check, comparison, ranking, walk-forward dispersion, assumptions, backtest realism metrics,
       dynamic research interpretation, plus companion CSV tables (`_predictions.csv`, `_comparison.csv`,
       `_walkforward.csv`, `_backtest.csv`) next to it.
 - [ ] Exporting twice to the same name creates `_2` files; nothing is overwritten.
@@ -98,11 +98,11 @@ Use a window of about 1500 x 980 and the Tech Growth dataset unless stated. Capt
 
 | File | Steps |
 |---|---|
-| 01_Main_GUI.png | Launch; capture before clicking anything. |
-| 02_Data_Quality.png | File > Load Custom CSV > `messy_demo_data_quality.csv`; Data Quality tab. |
-| 03_Linear_Regression_Integrated.png | Reset; model = Linear Regression; Run Analysis. |
-| 04_AR_Time_Series_Integrated.png | Model = AR Time-Series; Run Analysis. |
-| 05_Exponential_Smoothing_Integrated.png | Model = Exponential Smoothing; Run Analysis. |
+| 01_Main_Analysis_Screen.png | Dataset = Volatile; Run Analysis. |
+| 02_Five_Model_Comparison.png | Compare Models. |
+| 03_Data_Quality_Provenance.png | File > Load Custom CSV > `messy_demo_data_quality.csv`; Data Quality tab. |
+| 04_AI_Insights_Offline_Mode.png | Explanation tab with the online option off. |
+| 05_Representative_Export_Report.png | Run Backtest; Assumptions tab. |
 | 06_Model_Comparison_Integrated.png | Reset; Compare Models. |
 | 07_Backtest_Integrated.png | Reset; Run Analysis; Run Backtest. |
 | 08_Walk_Forward_Validation.png | Reset; dataset = Volatile; folds = 6; Walk Forward Validation. |

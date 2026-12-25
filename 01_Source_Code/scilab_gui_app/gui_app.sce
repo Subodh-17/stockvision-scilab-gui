@@ -65,7 +65,7 @@ app_state.bt = [];           // run_backtest result for the analysed model
 app_state.show_ma = %t;
 app_state.info_tab = "dq";   // top-right panel: "dq", "asm", "interp", or "ai"
 app_state.info_dq = ""; app_state.info_asm = ""; app_state.info_interp = "";
-app_state.info_ai = ["No analysis yet.", " ", "1. Pick a dataset and model.", "2. Click Run Analysis.", "3. Click Explain Forecast or view AI Insights."];
+app_state.info_ai = ["No analysis yet.", " ", "1. Pick a dataset and model.", "2. Click Run Analysis.", "3. Click Explain Forecast or open the Explanation tab."];
 app_state.ai_mode = "offline";
 app_state.ai_explanation = [];
 
@@ -148,14 +148,15 @@ function out = to_html_lines(lines)
         end
         col = ""; is_bold = %f;
         if part(raw, 1:7) == "Signal:" then
-            if strindex(raw, "BUY") <> [] then col = "#057a28"; is_bold = %t;
-            elseif strindex(raw, "SELL") <> [] then col = "#c52222"; is_bold = %t;
+            words = tokens(raw, " ");
+            action = "";
+            if size(words, "*") >= 2 then action = words(2); end
+            if action == "BUY" then col = "#057a28"; is_bold = %t;
+            elseif action == "SELL" then col = "#c52222"; is_bold = %t;
             else col = "#b45309"; is_bold = %t; end
         elseif strindex(raw, "does NOT beat") <> [] | strindex(raw, "No StockVision model") <> [] then
             col = "#c52222"; is_bold = %t;
         elseif strindex(raw, "beats naive") <> [] then
-            col = "#057a28"; is_bold = %t;
-        elseif part(raw, 1:12) == "Model status" then
             col = "#057a28"; is_bold = %t;
         elseif strindex(raw, "ANOMALY") <> [] | strindex(raw, "WARNING") <> [] then
             col = "#b45309"; is_bold = %t;
@@ -317,13 +318,13 @@ function t = key_span(col, txt)
 endfunction
 
 
-function s = main_key_html(show_ma, model_type)
+function s = main_key_html(show_ma, r)
     // Colour key matching the plotted lines (HTML label above the chart).
     s = "<html>&nbsp;" + key_span("#64748b", "&#9472; Training close") + "&nbsp;&nbsp; " + ..
         key_span("#0f172a", "&#9472; Actual (test)") + "&nbsp;&nbsp; " + ..
         key_span("#dc2626", "- - Predicted");
     if show_ma then s = s + "&nbsp;&nbsp; " + key_span("#2563eb", "-.- 20-day MA"); end
-    s = s + "&nbsp;&nbsp; " + key_span("#d97706", "&#9670; Next forecast (" + interval_label(model_type) + ")") + "&nbsp;&nbsp; " + ..
+    s = s + "&nbsp;&nbsp; " + key_span("#d97706", "&#9670; Next forecast (" + interval_label(r) + ")") + "&nbsp;&nbsp; " + ..
         key_span("#475569", "&#124; Train/test split") + "</html>";
 endfunction
 
@@ -367,7 +368,7 @@ function draw_main_chart()
     if isfield(r, "interval_low") & isfield(r, "interval_high") then
         plot([n + 1, n + 1], [r.interval_low, r.interval_high]);
         style_last([217 119 6], 2.5, 1);
-        labels = [labels, interval_label(r.model_type)];
+        labels = [labels, interval_label(r)];
     end
     plot(n + 1, r.next_price, "d");
     e = gce(); e.children(1).mark_background = color(245, 158, 11);
@@ -385,7 +386,7 @@ function draw_main_chart()
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
     ax.y_label.text = "Price (" + cur_unit + ")"; ax.x_label.text = "Date (yy-mm-dd)";
     ax.x_label.font_size = 2; ax.y_label.font_size = 2;
-    set(gui.key_main, "string", main_key_html(app_state.show_ma, r.model_type));
+    set(gui.key_main, "string", main_key_html(app_state.show_ma, r));
     set(gui.head_main, "string", "  PRICE & PREDICTION -- " + r.name);
 endfunction
 
@@ -451,8 +452,9 @@ function draw_equity_chart()
     plot(x, bt.strategy_value); style_last([16 149 74], 2.5, 1);
     // Key goes above the plot: a legend inside it hides trades on some datasets.
     key = "<html>&nbsp;" + key_span("#64748b", "&#9472; Buy &amp; hold") + "&nbsp;&nbsp; " + key_span("#10954a", "&#9472; Strategy");
-    pos = bt.position; prev = [0; pos(1:$-1)];
-    buys = find(pos == 1 & prev == 0); sells = find(pos == 0 & prev == 1);
+    // position(i) covers close i-1 to close i, so the trade is one day before it changes.
+    pos = bt.position; next = [pos(2:$); pos($)];
+    buys = find(next == 1 & pos == 0); sells = find(next == 0 & pos == 1);
     if ~isempty(buys) then
         plot(buys, bt.strategy_value(buys), "^");
         e = gce(); e.children(1).mark_background = color(34, 197, 94); e.children(1).mark_foreground = color(20, 83, 45);
@@ -500,7 +502,7 @@ endfunction
 
 
 function show_info_tab(name)
-    // Top-right panel shows data quality, assumptions, research interpretation, or AI insights.
+    // Top-right panel shows data quality, assumptions, interpretation or explanation.
     global gui app_state GUI_TAB_ACT GUI_TAB_INACT
     app_state.info_tab = name;
     TAB_ACT_BG = [1 1 1];
@@ -593,7 +595,7 @@ function refresh_ai_insights(allow_ai)
     if ~has(app_state.data) then
         app_state.info_ai = ["No dataset loaded."];
     elseif ~has(app_state.analysis) then
-        app_state.info_ai = ["No analysis yet.", " ", "1. Pick a dataset and model.", "2. Click Run Analysis.", "3. Click Explain Forecast or view AI Insights."];
+        app_state.info_ai = ["No analysis yet.", " ", "1. Pick a dataset and model.", "2. Click Run Analysis.", "3. Click Explain Forecast or open the Explanation tab."];
     else
         [ok, p, msg] = read_params();
         if ~ok then p = struct("buy", 0.5, "sell", -0.5); end
@@ -742,11 +744,11 @@ function invalidate(level, why)
         app_state.analysis = []; app_state.naive = []; app_state.signal = [];
         app_state.cmp = []; app_state.bt = [];
         app_state.ai_explanation = [];
-        app_state.info_ai = ["No analysis yet.", " ", "1. Pick a dataset and model.", "2. Click Run Analysis.", "3. Click Explain Forecast or view AI Insights."];
+        app_state.info_ai = ["No analysis yet.", " ", "1. Pick a dataset and model.", "2. Click Run Analysis.", "3. Click Explain Forecast or open the Explanation tab."];
     case "model" then
         app_state.analysis = []; app_state.naive = []; app_state.signal = []; app_state.bt = [];
         app_state.ai_explanation = [];
-        app_state.info_ai = ["No analysis yet.", " ", "1. Pick a dataset and model.", "2. Click Run Analysis.", "3. Click Explain Forecast or view AI Insights."];
+        app_state.info_ai = ["No analysis yet.", " ", "1. Pick a dataset and model.", "2. Click Run Analysis.", "3. Click Explain Forecast or open the Explanation tab."];
     case "cmp" then
         app_state.cmp = [];
         app_state.ai_explanation = [];
@@ -1034,7 +1036,7 @@ endfunction
 function sig = make_signal(r, p)
     global app_state
     cur = app_state.data.close($);
-    sig = generate_signal(cur, r.next_price, p.buy, p.sell);
+    sig = generate_signal(cur, r.next_price, p.buy, p.sell, r.metrics.theil_u2);
     sig.current_price = cur; sig.buy_thr = p.buy; sig.sell_thr = p.sell;
 endfunction
 
@@ -1334,8 +1336,8 @@ function on_about()
         "5-model shared-window suite: Linear Regression, Ridge Regression (L2),"; ..
         "AR(p) time-series, and Holt exponential smoothing vs Naive baseline."; ..
         "Includes expanding-window walk-forward CV and lagged backtest vs buy & hold."; " "; ..
-        "Uncertainty & AI: Approximate leverage-adjusted 95% Student-t PIs (LR, AR, Ridge),"; ..
-        "approximate +/-1.96 s_e bands (ES, Naive), Mode A offline quantitative briefing,"; ..
+        "Uncertainty & AI: 95% ranges from past forecast errors on the test window (all"; ..
+        "models; rough range below 19 test days), Mode A offline quantitative briefing,"; ..
         "and optional Mode B Google Gemini API explanation (header-only auth)."; " "; ..
         "Security: Header-based auth with strict HTTPS host allowlists for Twelve Data"; ..
         "(api.twelvedata.com) and Gemini (generativelanguage.googleapis.com)."; " "; ..
@@ -1478,7 +1480,7 @@ uimenu(m_analysis, "label", "Run Analysis", "callback", "on_run_analysis()");
 uimenu(m_analysis, "label", "Compare Models", "callback", "on_compare()");
 uimenu(m_analysis, "label", "Run Backtest", "callback", "on_run_backtest()");
 uimenu(m_analysis, "label", "Walk-Forward Validation", "callback", "on_walk_forward()");
-uimenu(m_analysis, "label", "Explain Forecast (AI Assistant)", "callback", "on_explain()");
+uimenu(m_analysis, "label", "Explain Forecast", "callback", "on_explain()");
 m_help = uimenu(gui.fig, "label", "Help");
 uimenu(m_help, "label", "Model Info", "callback", "on_model_info()");
 uimenu(m_help, "label", "About", "callback", "on_about()");
@@ -1539,16 +1541,16 @@ gui.ed_cost = mk_edit("0.1", 0.135, 0.414, 0.063, "on_strategy_changed()", "Perc
 mk_text("Slippage (%)", LX, 0.386, 0.125, 0.022, %f, "left");
 gui.ed_slip = mk_edit("0.05", 0.135, 0.386, 0.063, "on_strategy_changed()", "Extra percent per executed trade");
 
-mk_head("ACTIONS & AI INSIGHTS", LX, 0.352, LW);
+mk_head("ACTIONS & EXPLANATION", LX, 0.352, LW);
 gui.btn_run = mk_button("Run Analysis", LX, 0.306, LW, "on_run_analysis()", "Fit the selected model and evaluate it on the test window", 0.034);
 gui.btn_compare = mk_button("Compare Models", LX, 0.268, LW, "on_compare()", "Naive vs LR vs AR vs ES vs Ridge on the same window, with ranking", 0.034);
 gui.btn_backtest = mk_button("Run Backtest", LX, 0.230, LW, "on_run_backtest()", "Trade the model signals vs buy & hold (needs Run Analysis)", 0.034);
 gui.btn_wf = mk_button("Walk Forward Validation", LX, 0.192, LW, "on_walk_forward()", "Expanding-window CV for all 5 models (Naive, LR, AR, ES, Ridge)", 0.034);
 gui.ai_mode_popup = uicontrol(gui.fig, "style", "popupmenu", ..
-    "string", "Offline (Deterministic)|AI Assistant (Cloud)", ..
+    "string", "Offline (rules)|Google Gemini (cloud)", ..
     "units", "normalized", "position", [LX 0.158 LW 0.026], "fontsize", 10, "fontname", "Segoe UI", "value", 1, ..
-    "callback", "on_ai_mode_changed()", "tooltipstring", "Select Offline deterministic briefing or Google Gemini AI Assistant");
-gui.btn_explain = mk_button("Explain Forecast (AI)", LX, 0.118, LW, "on_explain()", "Generate evidence-grounded briefing from computed forecasts", 0.034);
+    "callback", "on_ai_mode_changed()", "tooltipstring", "Offline: fixed rules, no AI. Cloud: text written by Google Gemini, needs your own key");
+gui.btn_explain = mk_button("Explain Forecast", LX, 0.118, LW, "on_explain()", "Generate evidence-grounded briefing from computed forecasts", 0.034);
 gui.btn_export = mk_button("Export Results", LX, 0.078, LW, "on_export()", "Save report (.txt) + CSV tables, a CSV, or chart PDF", 0.034);
 gui.btn_info = mk_button("Model Info", LX, 0.040, 0.092, "on_model_info()", "Assumptions and limitations of the selected model", 0.032);
 gui.btn_reset = mk_button("Reset", LX + 0.098, 0.040, 0.092, "on_reset()", "Restore default settings and clear results", 0.032);
@@ -1586,7 +1588,7 @@ gui.tab_asm = uicontrol(gui.fig, "style", "pushbutton", "string", "Assumptions",
 gui.tab_interp = uicontrol(gui.fig, "style", "pushbutton", "string", "Interpretation", "units", "normalized", ..
     "position", [0.848 y_tab 0.070 0.024], "fontsize", 10, "fontname", "Segoe UI", "callback", "show_info_tab(""interp"")", ..
     "tooltipstring", "Dynamic quantitative research interpretation & statistical conclusions");
-gui.tab_ai = uicontrol(gui.fig, "style", "pushbutton", "string", "AI Insights", "units", "normalized", ..
+gui.tab_ai = uicontrol(gui.fig, "style", "pushbutton", "string", "Explanation", "units", "normalized", ..
     "position", [0.920 y_tab 0.070 0.024], "fontsize", 10, "fontname", "Segoe UI", "callback", "show_info_tab(""ai"")", ..
     "tooltipstring", "Evidence-grounded forecast explanation, model disagreement & uncertainty intelligence");
 

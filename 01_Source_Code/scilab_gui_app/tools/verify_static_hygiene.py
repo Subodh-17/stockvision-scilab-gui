@@ -175,9 +175,9 @@ def check_doc_links_and_paths() -> list[str]:
         "reports/audit/GITHUB_PUBLICATION_REPORT.md",
         "reports/audit/PUBLICATION_MANIFEST_RECONCILIATION.md",
     }
-    strict_machine_docs = {"README.md", "CURRENT_STATUS.md"}
-    doc_targets = [REPO_ROOT / "README.md", REPO_ROOT / "CURRENT_STATUS.md"]
-    for p in sorted(REPO_ROOT.glob("PHASE*.md")):
+    strict_machine_docs = {"README.md"}
+    doc_targets = [REPO_ROOT / "README.md"]
+    for p in sorted((REPO_ROOT / "reports" / "history").glob("*.md")):
         doc_targets.append(p)
     reports_dir = REPO_ROOT / "reports" / "audit"
     if reports_dir.is_dir():

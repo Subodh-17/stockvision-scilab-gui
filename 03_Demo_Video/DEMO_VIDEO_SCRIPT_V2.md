@@ -17,7 +17,7 @@ only incidental, because the actions were issued by script, not by hand.
 | 0:40-0:48 | AR, Run Analysis | Linear, short-memory; not an LSTM |
 | 0:48-0:56 | Exponential Smoothing, Run Analysis | Holt, fixed alpha and beta |
 | 0:56-1:16 | Compare Models | Same window + naive baseline; best per metric highlighted; ranking |
-| 1:16-1:34 | Run Backtest | Buy and hold, costs, slippage, lag; assumptions visible |
+| 1:16-1:34 | Run Backtest | Buy and hold, costs, slippage; assumptions visible |
 | 1:34-1:41 | Walk Forward Validation | Chronological folds, no future data |
 | 1:41-1:48 | Final dashboard | No separate chart windows |
 
@@ -28,7 +28,7 @@ only incidental, because the actions were issued by script, not by hand.
 3. "Run Analysis fits Linear Regression. The chart, forecast, metrics and a naive-baseline check appear in the main window."
 4. "Now the autoregressive model - a linear, short-memory model, not an LSTM - and Holt exponential smoothing."
 5. "Compare Models puts Naive, LR, AR and ES on the same data and test window. The best value per metric is highlighted and the ranking is computed from the numbers. On this synthetic data, no model beats the naive baseline, and the app says so."
-6. "The backtest trades the model's signals with a one-day lag, costs and slippage, against buy and hold over the same period. The assumptions are on screen."
+6. "The backtest trades the model's signals with costs and slippage, against buy and hold over the same period. The assumptions are on screen."
 7. "Walk-forward validation repeats the test over several chronological folds with no future data."
 8. "That is the final dashboard: one window, honest evaluation."
 

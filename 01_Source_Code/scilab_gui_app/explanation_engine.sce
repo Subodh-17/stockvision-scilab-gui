@@ -399,13 +399,10 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         end
         snap.buy_threshold = buy_thr;
         snap.sell_threshold = sell_thr;
-        if snap.active_pct_change >= buy_thr then
-            snap.active_signal = "BUY";
-        elseif snap.active_pct_change <= sell_thr then
-            snap.active_signal = "SELL";
-        else
-            snap.active_signal = "HOLD";
-        end
+        u2 = %nan;
+        if isfield(analysis_res, "metrics") && isfield(analysis_res.metrics, "theil_u2") then u2 = analysis_res.metrics.theil_u2; end
+        sig = generate_signal(snap.last_close, analysis_res.next_price, buy_thr, sell_thr, u2);
+        snap.active_signal = sig.action;
 
         // Prediction intervals
         snap.active_ci_lo = analysis_res.ci_lo;
@@ -423,6 +420,12 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         else
             snap.active_ci_width = %nan;
             snap.active_ci_width_pct = %nan;
+        end
+
+        snap.interval_check = "not measured"; snap.interval_calibrated = %f;
+        if isfield(analysis_res, "interval_calibrated") then
+            snap.interval_calibrated = analysis_res.interval_calibrated;
+            snap.interval_check = interval_check_text(analysis_res);
         end
 
         // Validation metrics
@@ -458,8 +461,9 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         snap.active_model_name = "None"; snap.active_model_type = "";
         snap.active_next_price = %nan; snap.active_pct_change = %nan;
         snap.active_signal = "NONE"; snap.buy_threshold = 0.5; snap.sell_threshold = -0.5;
-        snap.active_ci_lo = %nan; snap.active_ci_hi = %nan; snap.has_valid_ci = %f;
+        snap.active_ci_lo = %nan; snap.active_ci_hi = %nan; snap.has_valid_ci = %f; snap.interval_calibrated = %f;
         snap.active_ci_width = %nan; snap.active_ci_width_pct = %nan;
+        snap.interval_check = "not measured";
         snap.test_rmse = %nan; snap.test_mae = %nan; snap.test_mape = %nan;
         snap.test_r2 = %nan; snap.dir_acc = %nan; snap.theil_u = %nan;
         snap.theil_u2_vs_naive = %nan; snap.train_rows = 0; snap.test_rows = 0;
@@ -509,10 +513,8 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
                 wf_rmse_vec(i) = cmp_res.M(i, 6);
             end
             if snap.has_data & snap.last_close > 0 then
-                chg = (r_item.next_price - snap.last_close) / snap.last_close * 100.0;
-                if chg >= snap.buy_threshold then sigs(i) = "BUY";
-                elseif chg <= snap.sell_threshold then sigs(i) = "SELL";
-                else sigs(i) = "HOLD"; end
+                sig = generate_signal(snap.last_close, r_item.next_price, snap.buy_threshold, snap.sell_threshold, u2_vec(i));
+                sigs(i) = sig.action;
             end
         end
 
@@ -724,10 +726,10 @@ function lines = ee_generate_offline_explanation(snap)
         "  Point Forecast:   " + ee_fmt_num(snap.active_next_price, 2) + " " + snap.currency + " (" + ee_fmt_pct(snap.active_pct_change, 2) + " predicted change)"; ..
         "  Trading Signal:   " + snap.active_signal + " (Thresholds: BUY >= +" + ee_fmt_num(snap.buy_threshold, 2) + "%, SELL <= " + ee_fmt_num(snap.sell_threshold, 2) + "%)"];
 
-    // ES and Naive carry only a residual band, never a true prediction interval.
-    is_rough_band = or(snap.active_model_type == ["ES", "NAIVE"]);
+    // Below 19 test days the range cannot be calibrated, so it is never called 95%.
+    is_rough_band = ~snap.interval_calibrated;
     if is_rough_band then
-        band_lbl = "  Approx. Band:     "; band_noun = "approximate band";
+        band_lbl = "  Rough Range:      "; band_noun = "rough range";
     else
         band_lbl = "  95% Forecast Band:"; band_noun = "95% interval";
     end
@@ -860,18 +862,17 @@ function lines = ee_generate_offline_explanation(snap)
             hi_pct = ee_fmt_pct((snap.active_ci_hi - snap.last_close) / snap.last_close * 100.0, 2);
         end
         if is_rough_band then
-            cov_line = "  Interval Coverage:  Not calibrated. Approximate residual band (+/-1.96 s_e).";
+            cov_line = "  Interval Coverage:  Not calibrated: fewer than 19 test days.";
             cal_lines = [
-                "  Calibration Context:This is NOT a true prediction interval. It uses residual"; ..
-                "                      standard error only and ignores parameter estimation uncertainty,"; ..
-                "                      so no 95% coverage is claimed."];
+                "  Calibration Context:This is NOT a true prediction interval. It is the wider of the"; ..
+                "                      training-error width and the largest miss on the test days."; ..
+                "                      Use a longer history for a calibrated range."];
         else
-            cov_line = "  Interval Coverage:  95% nominal confidence level.";
+            cov_line = "  Interval Coverage:  95% target; measured: " + snap.interval_check + ".";
             cal_lines = [
-                "  Calibration Context:The interval represents parameter estimation uncertainty combined"; ..
-                "                      with residual standard error. Under Gaussian assumptions, 95 out of"; ..
-                "                      100 tomorrow closes fall within this envelope. High interval width"; ..
-                "                      implies elevated market volatility or weak feature correlation."];
+                "  Calibration Context:The width comes from this model''s own past errors on test days it"; ..
+                "                      was not fitted on. It can hold less often than 95% when later price"; ..
+                "                      moves are larger, so judge it by the measured count above."];
         end
         lines = [lines; ..
             cov_line; ..
@@ -930,8 +931,8 @@ function lines = ee_generate_offline_explanation(snap)
         "  2. STATIONARITY ASSUMPTION: Models assume local stability of statistical moments."; ..
         "     Earnings announcements, macro interest rate shocks, and geopolitical events"; ..
         "     violate linear stationarity."; ..
-        "  3. COST REALISM: Modeled backtests assume " + ee_fmt_num(snap.transaction_cost_pct, 2) + "% fee + " + ..
-        ee_fmt_num(snap.slippage_pct, 2) + "% slippage. Illiquid stocks may experience higher drag."; ..
+        "  3. COSTS: A backtest uses the fee and slippage you set, and fills at the closing"; ..
+        "     price. Real fills are often worse, above all in thinly traded stocks."; ..
         "  4. EXOGENOUS INFORMATION: These statistical models do NOT incorporate corporate"; ..
         "     fundamentals, news sentiment, order book depth, or regulatory filings."];
     lines = [lines; ""];
@@ -960,10 +961,10 @@ endfunction
 function prompt = ee_build_grounding_prompt(snap)
     // Converts the quantitative snapshot into an evidence-grounded prompt
     // that forbids hallucination and constrains the LLM to supplied facts only.
-    if or(snap.active_model_type == ["ES", "NAIVE"]) then
-        band_prompt = "Active Model Approximate Residual Band (+/-1.96 s_e, NOT a 95% prediction interval)";
+    if ~snap.interval_calibrated then
+        band_prompt = "Active Model Rough Range (too few test days to calibrate, NOT a 95% prediction interval)";
     else
-        band_prompt = "Active Model 95% Band";
+        band_prompt = "Active Model 95% Range (measured: " + snap.interval_check + ")";
     end
     p = [ ..
         "You are the StockVision quantitative explanation assistant. Explain the following computed statistical forecast snapshot."; ..

@@ -1,7 +1,7 @@
 Metric,Value
 Application,StockVision V3
 Platform,scilab-2026.1.0
-Timestamp,2026-12-24 18:26:30
+Timestamp,2026-12-25 23:46:55
 Dataset,Tech Growth Stock (synthetic)
 Date_First,2024-01-01
 Date_Last,2025-02-21
@@ -25,11 +25,12 @@ Prediction_Accuracy_pct,98.675146
 Naive_RMSE,2.5810353
 Current_Price,171.36329
 Predicted_Next_Price,172.51491
-Interval_Type,95% Prediction Interval (leverage-adjusted Student-t)
-Prediction_Interval_95_Low,168.29639
-Prediction_Interval_95_High,176.73344
+Interval_Type,95% Range (split conformal on 60 past forecast errors)
+Prediction_Interval_95_Low,166.92837
+Prediction_Interval_95_High,178.10145
+Interval_Check,held 41 of 41 later test days (100%)
 Predicted_Change_pct,0.6720378
-Signal,BUY
+Signal,NO SIGNAL
 Buy_Threshold_pct,0.5
 Sell_Threshold_pct,-0.5
 WalkForward_RMSE_Naive,2.4551011
@@ -39,25 +40,25 @@ WalkForward_RMSE_ES,3.2314485
 WalkForward_RMSE_Ridge,2.5766539
 Best_Model,AR
 Backtest_Starting_Capital,100000
-Backtest_Ending_Capital,114211.66
+Backtest_Ending_Capital,111510
 Backtest_Trades_Made,1
 Backtest_Completed_RoundTrips,0
 Backtest_Winning_Trades,0
 Backtest_Losing_Trades,0
 Backtest_Transaction_Cost_pct,0.1
 Backtest_Slippage_pct,0.05
-Backtest_Strategy_Return_pct,14.211664
-Backtest_Annualized_Return_pct,76.397379
+Backtest_Strategy_Return_pct,11.509999
+Backtest_Annualized_Return_pct,59.252444
 Backtest_BuyHold_Final,111150.2
 Backtest_BuyHold_Return_pct,11.150205
 Backtest_Max_Drawdown_pct,7.6277429
 Backtest_BuyHold_Max_Drawdown_pct,7.6277429
-Backtest_Annualized_Volatility_pct,25.86227
-Backtest_Sharpe_Ratio,2.3241372
+Backtest_Annualized_Volatility_pct,26.413245
+Backtest_Sharpe_Ratio,1.8931417
 Backtest_Win_Rate_pct,Nan
 Backtest_Exposure_pct,96.610169
 Backtest_Total_Costs_Paid,150
-Backtest_Calmar_Ratio,10.015726
+Backtest_Calmar_Ratio,7.768018
 Backtest_Profit_Factor,Nan
 
 Index,Date,Actual,Predicted

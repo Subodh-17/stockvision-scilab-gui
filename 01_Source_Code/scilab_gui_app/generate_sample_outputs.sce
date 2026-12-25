@@ -65,7 +65,7 @@ if isfile(mock_aapl_path) then
                format_backtest(rep_aapl.bt, rep_aapl.analysis.name); " "];
 end
 
-write_lines(out_dir + "sample_outputs.txt", summary);
-write_lines(out_dir + "sample_comparison.txt", comparison_txt);
+write_lines(out_dir + "sample_outputs.txt", stripblanks(summary, %f, 1));
+write_lines(out_dir + "sample_comparison.txt", stripblanks(comparison_txt, %f, 1));
 mprintf("Sample outputs written to %s\n", out_dir);
 exit(0);

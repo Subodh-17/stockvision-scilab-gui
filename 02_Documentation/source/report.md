@@ -5,7 +5,7 @@ subtitle: "Technical Report (V3) | Native Scilab 2026.1.0 Desktop Application"
 
 # 1. Purpose and scope
 
-StockVision V3 is an interactive native Scilab desktop application for quantitative stock analysis, five-model forecasting, rigorous comparison, walk-forward validation, and lagged backtesting. Controls, embedded charts, data-quality anomaly flags, leverage-adjusted approximate 95% prediction intervals, dynamic quantitative interpretation, and an optional Mode A (offline) / Mode B (Google Gemini) briefing assistant all live inside a single integrated window.
+StockVision V3 is an interactive native Scilab desktop application for quantitative stock analysis, five-model forecasting, comparison, walk-forward validation and backtesting. Controls, embedded charts, data-quality anomaly flags, approximate 95% prediction ranges sized from past forecast errors, dynamic quantitative interpretation, and an optional Mode A (offline) / Mode B (Google Gemini) briefing assistant all live inside a single integrated window.
 
 All offline benchmarks in this report come from executable runs of `generate_sample_outputs.sce` on bundled synthetic data. StockVision is an educational and research tool — **not financial advice**.
 
@@ -13,7 +13,7 @@ All offline benchmarks in this report come from executable runs of `generate_sam
 
 # 2. System overview
 
-- **Core engine (`model_engine.sce`):** Pure headless Scilab with zero GUI dependencies — CSV/OHLCV loading, Gregorian date arithmetic, anomaly detection, 5-model fitting/prediction, approximate 95% prediction intervals (Student's *t* with leverage for LR/AR/Ridge; approximate `+/-1.96 s_e` residual bands for ES/Naive), ranking, expanding-window walk-forward CV, lagged backtesting, RFC 4180 CSV export, and analytical interpretation.
+- **Core engine (`model_engine.sce`):** Pure headless Scilab with zero GUI dependencies — CSV/OHLCV loading, Gregorian date arithmetic, anomaly detection, 5-model fitting/prediction, 95% ranges from out-of-sample forecast errors (split conformal), ranking, expanding-window walk-forward CV, backtesting, RFC 4180 CSV export, and analytical interpretation.
 - **Market data adapter (`market_data_adapter.sce`):** Optional Twelve Data live OHLCV acquisition (`Authorization: apikey` header only, strict HTTPS `api.twelvedata.com` allowlist, redirect blocking, origin-bound fail-closed cache, strict `meta.symbol`/`meta.exchange` checks, comprehensive API-key masking) plus explicit synthetic mock fixtures labelled `StockVision Mock (synthetic)`.
 - **Explanation engine (`explanation_engine.sce`):** Mode A deterministic offline quantitative briefing and optional Mode B Google Gemini explanation (`x-goog-api-key` header only, strict HTTPS `generativelanguage.googleapis.com` allowlist, default model `gemini-3.5-flash-lite`, single-pass reply & error key masking, automatic offline fallback on error).
 - **Desktop GUI (`gui_app.sce`):** Single Scilab figure with embedded `newaxes` charts, header key strips above both the price and equity plots (no in-plot legend hiding curves or trade markers), monospaced panels showing all 5 model columns cleanly at `1460x860`, and reactive state invalidation on parameter/model changes.
@@ -22,15 +22,15 @@ All offline benchmarks in this report come from executable runs of `generate_sam
 
 | Model | Method | Inputs | Interval Type |
 |---|---|---|---|
-| Linear Regression | OLS (`\`) on standardized features (training stats only) | 12 engineered price/return/MA/vol/lag features | Approximate 95% Student's *t* PI (with leverage) |
-| Ridge Regression (L2) | Tikhonov-regularized least squares (`lambda = 1.0`) | 13 technical, range, return & volume features | Approximate 95% Student's *t* PI (`df_eff = n - tr(2H - H^2)` & sandwich leverage) |
-| AR(p) | Linear autoregression (default `p = 10`, training min/max scaling) | Last *p* closing prices | Approximate 95% Student's *t* PI (with leverage) |
-| Holt Exponential Smoothing | Level + trend recursion (fixed `alpha = 0.3, beta = 0.1`) | Closing prices | Approximate residual band (`+/-1.96 s_e`, NOT a true PI) |
-| Naive Baseline | Tomorrow = today's close | Closing price | Random-walk residual band (`+/-1.96 s_e`, NOT a true PI) |
+| Linear Regression | OLS (`\`) on standardized features (training stats only) | 12 engineered price/return/MA/vol/lag features | 95% range from past forecast errors |
+| Ridge Regression (L2) | Tikhonov-regularized least squares (`lambda = 1.0`) | 13 technical, range, return & volume features | 95% range from past forecast errors |
+| AR(p) | Linear autoregression (default `p = 10`, training min/max scaling) | Last *p* closing prices | 95% range from past forecast errors |
+| Holt Exponential Smoothing | Level + trend recursion (fixed `alpha = 0.3, beta = 0.1`) | Closing prices | 95% range from past forecast errors |
+| Naive Baseline | Tomorrow = today's close | Closing price | 95% range from past forecast errors |
 
 # 4. Evaluation protocol & leakage controls
 
-All 5 models share the exact same chronological split (`1..split_cal` train, `split_cal+1..n` test), target, and evaluation dates. Walk-forward validation uses expanding windows truncated at each fold boundary (5 folds default on 300 rows). Backtests execute at `T+1` close with configurable transaction cost (`0.10%`) and slippage (`0.05%`) against buy-and-hold over the identical period.
+All 5 models share the exact same chronological split (`1..split_cal` train, `split_cal+1..n` test), target, and evaluation dates. Walk-forward validation uses expanding windows truncated at each fold boundary (5 folds default on 300 rows). A forecast made from the close of day `T` trades at that close and earns the return of day `T+1`, the day it predicts. That fill is optimistic. Costs are configurable: transaction cost (`0.10%`) and slippage (`0.05%`) against buy-and-hold over the identical period.
 
 Mutating prices after day *k* by `1.7x` leaves every prediction on days `<= k` unchanged (difference `0`). Training scalers, coefficients, and walk-forward folds never read future bars.
 
@@ -51,15 +51,15 @@ On all three bundled synthetic datasets, the Naive baseline achieves the lowest 
 
 # 6. Verification & security summary
 
-- **Clean-room unit test suites (Scilab `2026.1.0`, zero keys, `STOCKVISION_NO_CACHE=1`):** Verified across model engine (`test_model_engine.sce`), market data adapter (`test_market_data_adapter.sce`), Phase 2 forecasting (`test_forecasting_phase2.sce`), explanation engine (`test_explanation_engine.sce`), GUI workflow (`test_gui_workflow.sce`), and Phase 5 statistical integrity (`test_statistical_integrity_phase5.sce`), plus benchmark, end-to-end release check, diagnostic harnesses (`repro_engine.sce`, `repro_gui.sce`), and Python static hygiene (`verify_static_hygiene.py`). See `README.md` Section 15 and `reports/audit/STOCKVISION_FINAL_PROJECT_CLOSURE.md` for exact per-suite counts from the latest run.
+- **Tests:** eight Scilab suites and a Python check of links and secrets. The README lists what each one covers.
 - **GitHub Actions CI:** Linux Scilab `2026.1.0` CI enforces exit code `0` **and** explicit suite success markers (`SUCCESS_LINE`) across headless CLI and Xvfb GUI suites.
 - **Security controls:** Header-only authentication (`Authorization: apikey`, `x-goog-api-key`), strict HTTPS host allowlists, redirect rejection (`follow=%f`), loopback disabled by default, fail-closed origin-bound cache, RFC 4180 CSV quoting, and single-pass secret masking across errors and AI replies.
-- **Independent statistical parity:** External numpy/scipy re-implementation matches all 5 models across 3 datasets (maximum relative difference `7.7e-11`); Gaussian random-walk coverage simulations (`9,220` runs) yield `93.7%`–`95.4%` empirical coverage.
+- **Independent statistical parity:** External numpy/scipy re-implementation matches all 5 models across 3 datasets (maximum relative difference `7.7e-11`); Gaussian random-walk coverage simulations (`9,220` runs) of the earlier Student's *t* intervals yield `93.7%`–`95.4%` empirical coverage.
 
 # 7. Known limitations
 
 - **Live provider checks:** Live authenticated calls to Twelve Data and Google Gemini (`gemini-3.5-flash-lite` on `generateContent`) are opt-in via `tools/verify_live_providers_manual.sce` and require owner-supplied disposable keys. Offline tests use mocked transports and `127.0.0.1` loopback HTTP probes.
-- **Prediction intervals:** Labeled *approximate* 95% intervals because real market returns exhibit fat tails, volatility clustering, and non-fixed predictors; ES and Naive bands ignore parameter uncertainty and are explicitly marked NOT true prediction intervals.
+- **Prediction ranges:** The 95% is a target. Replayed over 150 days on each bundled synthetic series, the ranges held 90.7% to 98.0% of the time. Coverage on real prices has not been measured, and it falls when price moves grow. With fewer than 19 test days the app shows an uncalibrated rough range.
 - **Backtesting & sample size:** Short ~60-day test windows, long/cash only, no spreads/market impact; no formal statistical significance test is run for directional accuracy.
 - **Standalone runtime:** StockVision is distributed as a reproducible source archive requiring Scilab `2026.1.0` (no bundled installer).
 
