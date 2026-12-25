@@ -1319,6 +1319,8 @@ function r = run_model(data, model_type, split_cal, ar_lookback, es_alpha, es_be
     r.n_test = size(y_true, 1);
     r.next_price = np; r.ci_lo = lo; r.ci_hi = hi;
     r.interval_low = lo; r.interval_high = hi;
+    // The nominal width comes from training errors; count how often it held on test days.
+    r.interval_test_hits = sum(abs(r.y_true - r.y_pred) <= (hi - lo) / 2);
 endfunction
 
 
@@ -2023,7 +2025,7 @@ endfunction
 function lines = format_model_results(r, naive_r, sig, validated)
     // Single-model panel: forecast, test metrics, baseline check, status.
     m = r.metrics;
-    if validated then status = "VALIDATED (walk-forward run)"; else status = "READY"; end
+    if validated then status = "WALK-FORWARD DONE (see comparison)"; else status = "READY"; end
     lines = [ ..
         "Model:            " + r.name; ..
         "Prediction:       " + fmt_num(r.next_price, 2) + "  (next close)"];
@@ -2032,19 +2034,21 @@ function lines = format_model_results(r, naive_r, sig, validated)
     elseif r.model_type == "NAIVE" then
         lines = [lines; "Baseline band:   [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (random walk +/-1.96 s_e)"];
     elseif r.model_type == "RIDGE" then
-        lines = [lines; "Forecast 95% PI:  [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (L2 leverage-adj)"];
+        lines = [lines; "Nominal 95% PI:   [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (L2 leverage-adj)"];
     else
-        lines = [lines; "Forecast 95% PI:  [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (leverage-adjusted)"];
+        lines = [lines; "Nominal 95% PI:   [" + fmt_num(r.ci_lo, 2) + " - " + fmt_num(r.ci_hi, 2) + "]  (leverage-adjusted)"];
     end
     theil_str = "n/a";
-    if isfield(m, "theil_u") then theil_str = fmt_num(m.theil_u, 4); end
+    if isfield(m, "theil_u2") then theil_str = fmt_num(m.theil_u2, 4) + "  (vs naive; 1 = same, lower is better)"; end
     lines = [lines; ..
+        "Range check:      this width held " + string(r.interval_test_hits) + " of " + string(r.n_test) + ..
+            " test days (" + fmt_pct(100 * r.interval_test_hits / r.n_test, 0) + ")"; ..
         "Current close:    " + fmt_num(sig.current_price, 2) + "  (" + fmt_signed_pct(sig.pct_change, 2) + " predicted)"; ..
         "Signal:           " + sig.action + "  (BUY >= " + fmt_num(sig.buy_thr, 2) + "%, SELL <= " + fmt_num(sig.sell_thr, 2) + "%)"; ..
         "Actual/Test RMSE: " + fmt_num(m.rmse, 4); ..
         "MAE:              " + fmt_num(m.mae, 4); ..
         "MAPE:             " + fmt_pct(m.mape, 3); ..
-        "Theil''s U:         " + theil_str; ..
+        "Theil''s U2:       " + theil_str; ..
         "R^2:              " + fmt_num(m.r2, 4); ..
         "Direction acc.:   " + fmt_pct(m.dir_acc, 1)];
     if r.model_type == "NAIVE" then
@@ -2057,7 +2061,8 @@ function lines = format_model_results(r, naive_r, sig, validated)
         lines = [lines; "Naive RMSE:       " + fmt_num(naive_r.metrics.rmse, 4) + "  -> zero baseline error (flat test prices)"];
     end
     lines = [lines; ..
-        "Train samples:    " + string(r.n_train); ..
+        "Train samples:    " + string(r.n_train) + "  (first " + string(r.split_cal) + " of " + ..
+            string(r.split_cal + r.n_test) + " rows; not refitted)"; ..
         "Test samples:     " + string(r.n_test); ..
         "Model status:     " + status];
     if isfield(r, "is_rank_deficient") & r.is_rank_deficient then

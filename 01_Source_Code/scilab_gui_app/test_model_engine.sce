@@ -1190,9 +1190,16 @@ check(m_approx.theil_u2 < 1.0, "Theil U2: superior forecast yields U2 < 1.0 rela
 // 21d. Format model results accurately differentiates intervals and mentions Theil''s U
 lines_lr = format_model_results(r_lr3, r_lr3, generate_signal(100, r_lr3.next_price, 0.5, -0.5), %f);
 blob_lr = strcat(lines_lr, " ");
-check(strindex(blob_lr, "Forecast 95% PI:") <> [] & strindex(blob_lr, "(leverage-adjusted)") <> [], ..
+check(strindex(blob_lr, "Nominal 95% PI:") <> [] & strindex(blob_lr, "(leverage-adjusted)") <> [], ..
       "format_model_results: LR displays leverage-adjusted 95% prediction interval");
-check(strindex(blob_lr, "Theil''s U:") <> [], "format_model_results: reports Theil''s U metric");
+check(strindex(blob_lr, "Theil''s U2:       " + fmt_num(r_lr3.metrics.theil_u2, 4) + "  (vs naive") <> [], ..
+      "format_model_results: reports Theil''s U2 against naive");
+held_lr = sum(abs(r_lr3.y_true - r_lr3.y_pred) <= (r_lr3.ci_hi - r_lr3.ci_lo) / 2);
+check(r_lr3.interval_test_hits == held_lr, "run_model: interval_test_hits matches an independent count");
+check(strindex(blob_lr, "Range check:      this width held " + string(held_lr) + " of " + string(r_lr3.n_test) + " test days") <> [], ..
+      "format_model_results: shows how often the range width held on the test window");
+check(strindex(blob_lr, "first " + string(r_lr3.split_cal) + " of " + string(r_lr3.split_cal + r_lr3.n_test) + " rows; not refitted") <> [], ..
+      "format_model_results: says which rows trained the forecast");
 
 lines_es = format_model_results(r_es3, r_lr3, generate_signal(100, r_es3.next_price, 0.5, -0.5), %f);
 blob_es = strcat(lines_es, " ");

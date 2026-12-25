@@ -148,14 +148,13 @@ function out = to_html_lines(lines)
         end
         col = ""; is_bold = %f;
         if part(raw, 1:7) == "Signal:" then
-            if strindex(raw, "BUY") <> [] then col = "#057a28"; is_bold = %t;
-            elseif strindex(raw, "SELL") <> [] then col = "#c52222"; is_bold = %t;
+            words = tokens(raw, " "); action = words(2);
+            if action == "BUY" then col = "#057a28"; is_bold = %t;
+            elseif action == "SELL" then col = "#c52222"; is_bold = %t;
             else col = "#b45309"; is_bold = %t; end
         elseif strindex(raw, "does NOT beat") <> [] | strindex(raw, "No StockVision model") <> [] then
             col = "#c52222"; is_bold = %t;
         elseif strindex(raw, "beats naive") <> [] then
-            col = "#057a28"; is_bold = %t;
-        elseif part(raw, 1:12) == "Model status" then
             col = "#057a28"; is_bold = %t;
         elseif strindex(raw, "ANOMALY") <> [] | strindex(raw, "WARNING") <> [] then
             col = "#b45309"; is_bold = %t;
@@ -1478,7 +1477,7 @@ uimenu(m_analysis, "label", "Run Analysis", "callback", "on_run_analysis()");
 uimenu(m_analysis, "label", "Compare Models", "callback", "on_compare()");
 uimenu(m_analysis, "label", "Run Backtest", "callback", "on_run_backtest()");
 uimenu(m_analysis, "label", "Walk-Forward Validation", "callback", "on_walk_forward()");
-uimenu(m_analysis, "label", "Explain Forecast (AI Assistant)", "callback", "on_explain()");
+uimenu(m_analysis, "label", "Explain Forecast", "callback", "on_explain()");
 m_help = uimenu(gui.fig, "label", "Help");
 uimenu(m_help, "label", "Model Info", "callback", "on_model_info()");
 uimenu(m_help, "label", "About", "callback", "on_about()");
@@ -1548,7 +1547,7 @@ gui.ai_mode_popup = uicontrol(gui.fig, "style", "popupmenu", ..
     "string", "Offline (Deterministic)|AI Assistant (Cloud)", ..
     "units", "normalized", "position", [LX 0.158 LW 0.026], "fontsize", 10, "fontname", "Segoe UI", "value", 1, ..
     "callback", "on_ai_mode_changed()", "tooltipstring", "Select Offline deterministic briefing or Google Gemini AI Assistant");
-gui.btn_explain = mk_button("Explain Forecast (AI)", LX, 0.118, LW, "on_explain()", "Generate evidence-grounded briefing from computed forecasts", 0.034);
+gui.btn_explain = mk_button("Explain Forecast", LX, 0.118, LW, "on_explain()", "Generate evidence-grounded briefing from computed forecasts", 0.034);
 gui.btn_export = mk_button("Export Results", LX, 0.078, LW, "on_export()", "Save report (.txt) + CSV tables, a CSV, or chart PDF", 0.034);
 gui.btn_info = mk_button("Model Info", LX, 0.040, 0.092, "on_model_info()", "Assumptions and limitations of the selected model", 0.032);
 gui.btn_reset = mk_button("Reset", LX + 0.098, 0.040, 0.092, "on_reset()", "Restore default settings and clear results", 0.032);

@@ -270,6 +270,7 @@ assert_true(strindex(text_es_b, "NOT a true prediction interval") <> [] & strind
             strindex(text_es_b, "95% Forecast Band") == [] & strindex(text_es_b, "95% nominal") == [], ..
             "ES briefing describes an approximate band, not a 95% prediction interval");
 assert_true(strindex(ee_build_grounding_prompt(snap_es_b), "NOT a 95% prediction interval") <> [], "ES grounding prompt labels the band as approximate");
+assert_true(strindex(text_aapl, "95 out of") == [], "briefing does not promise that 95 of 100 closes fall inside the band");
 assert_true(strindex(text_aapl, "95% Forecast Band") <> [] & strindex(text_aapl, "95% nominal") <> [], "Ridge briefing keeps its 95% prediction interval wording");
 
 

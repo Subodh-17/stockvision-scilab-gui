@@ -425,6 +425,12 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
             snap.active_ci_width_pct = %nan;
         end
 
+        snap.interval_check = "not measured";
+        if isfield(analysis_res, "interval_test_hits") then
+            snap.interval_check = "this width held " + string(analysis_res.interval_test_hits) + " of " + ..
+                string(analysis_res.n_test) + " test days";
+        end
+
         // Validation metrics
         m = analysis_res.metrics;
         snap.test_rmse = m.rmse;
@@ -460,6 +466,7 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         snap.active_signal = "NONE"; snap.buy_threshold = 0.5; snap.sell_threshold = -0.5;
         snap.active_ci_lo = %nan; snap.active_ci_hi = %nan; snap.has_valid_ci = %f;
         snap.active_ci_width = %nan; snap.active_ci_width_pct = %nan;
+        snap.interval_check = "not measured";
         snap.test_rmse = %nan; snap.test_mae = %nan; snap.test_mape = %nan;
         snap.test_r2 = %nan; snap.dir_acc = %nan; snap.theil_u = %nan;
         snap.theil_u2_vs_naive = %nan; snap.train_rows = 0; snap.test_rows = 0;
@@ -866,12 +873,12 @@ function lines = ee_generate_offline_explanation(snap)
                 "                      standard error only and ignores parameter estimation uncertainty,"; ..
                 "                      so no 95% coverage is claimed."];
         else
-            cov_line = "  Interval Coverage:  95% nominal confidence level.";
+            cov_line = "  Interval Coverage:  95% nominal; measured: " + snap.interval_check + ".";
             cal_lines = [
                 "  Calibration Context:The interval represents parameter estimation uncertainty combined"; ..
-                "                      with residual standard error. Under Gaussian assumptions, 95 out of"; ..
-                "                      100 tomorrow closes fall within this envelope. High interval width"; ..
-                "                      implies elevated market volatility or weak feature correlation."];
+                "                      with residual standard error from the training rows. It can hold less"; ..
+                "                      often than 95% when later price moves are larger, so judge it by the"; ..
+                "                      measured count above."];
         end
         lines = [lines; ..
             cov_line; ..
@@ -963,7 +970,7 @@ function prompt = ee_build_grounding_prompt(snap)
     if or(snap.active_model_type == ["ES", "NAIVE"]) then
         band_prompt = "Active Model Approximate Residual Band (+/-1.96 s_e, NOT a 95% prediction interval)";
     else
-        band_prompt = "Active Model 95% Band";
+        band_prompt = "Active Model Nominal 95% Band (measured: " + snap.interval_check + ")";
     end
     p = [ ..
         "You are the StockVision quantitative explanation assistant. Explain the following computed statistical forecast snapshot."; ..

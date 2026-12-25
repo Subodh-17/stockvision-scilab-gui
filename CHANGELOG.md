@@ -2,6 +2,16 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- SELL is red and HOLD is amber in the results panel. Both were drawn in BUY green, because the colour rule matched the BUY threshold printed on the same line.
+- The panel no longer shows a green "VALIDATED" under a model that loses to the naive forecast. It now says that the walk-forward comparison has run.
+- The 95% range is labelled "nominal", and the panel shows how many test days its width held. The briefing no longer promises that 95 of 100 closes fall inside it.
+- The panel shows Theil's U2, which compares the model with the naive forecast, in place of U1.
+- The panel says which rows trained the forecast. The model is not refitted on the newest rows.
+- "Explain Forecast" is no longer labelled "AI": it uses a fixed template unless the user turns the AI mode on.
+
 ## [3.0.0-rc1] - 2026-12-24 *(Release Candidate — Live Provider Gate Pending)*
 
 ### Merged on `main` (`a9ebc14`, PR `#5`)

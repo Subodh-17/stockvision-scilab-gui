@@ -210,11 +210,18 @@ ck(ar60_wf_ok, "BUG-09 GUI: Tech Growth n=300 AR(60) Walk Forward completes 5 fo
 // N-4: Uncommitted ed_folds edit invalidates stale cmp when Run Analysis runs
 set(gui.ed_folds, "string", "3");
 on_run_analysis();
-ck(~has(app_state.cmp) & strindex(strcat(get(gui.lb_res, "string"), " "), "VALIDATED") == [], ..
-   "N-4 GUI: uncommitted fold-count change clears stale VALIDATED comparison on Run Analysis");
+ck(~has(app_state.cmp) & strindex(strcat(get(gui.lb_res, "string"), " "), "WALK-FORWARD&nbsp;DONE") == [], ..
+   "N-4 GUI: uncommitted fold-count change clears stale WALK-FORWARD DONE comparison on Run Analysis");
 set(gui.ed_folds, "string", "5"); on_model_params_changed();
 
-// 5. BUG-09 GUI: Impossible AR(60) on 120-row dataset fails cleanly without crashing or false VALIDATED label or LR contamination
+// Result colours follow the action word, not the BUY threshold printed on the same line
+thr_txt = "  (BUY >= 0.50%, SELL <= -0.50%)";
+ck(strindex(to_html_lines("Signal:           BUY" + thr_txt), "color:#057a28") <> [], "signal colour: BUY is green");
+ck(strindex(to_html_lines("Signal:           SELL" + thr_txt), "color:#c52222") <> [], "signal colour: SELL is red");
+ck(strindex(to_html_lines("Signal:           HOLD" + thr_txt), "color:#b45309") <> [], "signal colour: HOLD is amber");
+ck(strindex(to_html_lines("Model status:     WALK-FORWARD DONE"), "color:") == [], "model status is not coloured as a success");
+
+// 5. BUG-09 GUI: Impossible AR(60) on 120-row dataset fails cleanly without crashing or false WALK-FORWARD DONE label or LR contamination
 csv120 = TMPDIR + "/gui_120_bug09.csv";
 l120 = ["Date,Open,High,Low,Close,Volume"];
 for kk = 1:120
@@ -227,13 +234,13 @@ use_custom_csv(csv120);
 set(gui.model_popup, "value", 2); on_model_changed();
 set(gui.ed_lookback, "string", "10"); on_model_params_changed();
 on_walk_forward();
-ck(has(app_state.cmp) & strindex(strcat(get(gui.lb_res, "string"), " "), "VALIDATED") <> [], "BUG-09 GUI: valid 120-bar AR(10) establishes VALIDATED baseline");
-// Edit lookback to 60 without pressing Enter and trigger Walk Forward -> must invalidate old cmp & not show VALIDATED
+ck(has(app_state.cmp) & strindex(strcat(get(gui.lb_res, "string"), " "), "WALK-FORWARD&nbsp;DONE") <> [], "BUG-09 GUI: valid 120-bar AR(10) establishes WALK-FORWARD DONE baseline");
+// Edit lookback to 60 without pressing Enter and trigger Walk Forward -> must invalidate old cmp & not show WALK-FORWARD DONE
 set(gui.ed_lookback, "string", "60");
 on_walk_forward();
-ck(~has(app_state.cmp) & strindex(strcat(get(gui.lb_res, "string"), " "), "VALIDATED") == [] & ..
+ck(~has(app_state.cmp) & strindex(strcat(get(gui.lb_res, "string"), " "), "WALK-FORWARD&nbsp;DONE") == [] & ..
    strindex(get(gui.status, "string"), "Walk-forward failed:") <> [], ..
-   "BUG-09 GUI: invalid AR(60) Walk Forward clears old VALIDATED state and reports error cleanly");
+   "BUG-09 GUI: invalid AR(60) Walk Forward clears old WALK-FORWARD DONE state and reports error cleanly");
 
 // Run LR at lb=60 -> LR succeeds independently, Compare fails without corrupting LR
 set(gui.model_popup, "value", 1); on_model_changed();
@@ -245,8 +252,8 @@ on_compare();
 lr_kept_ok = %f;
 if has(app_state.analysis) then lr_kept_ok = (app_state.analysis.model_type == "LR"); end
 ck(~has(app_state.cmp) & lr_kept_ok & ..
-   strindex(strcat(get(gui.lb_res, "string"), " "), "VALIDATED") == [], ..
-   "BUG-09 GUI: failing AR(60) Compare keeps LR READY without VALIDATED contamination");
+   strindex(strcat(get(gui.lb_res, "string"), " "), "WALK-FORWARD&nbsp;DONE") == [], ..
+   "BUG-09 GUI: failing AR(60) Compare keeps LR READY without WALK-FORWARD DONE contamination");
 
 // 6. F-10 fix: invalid unused strategy field (Buy threshold="abc") does NOT block Compare or Walk Forward
 set(gui.dataset_popup, "value", 1); on_dataset_changed();

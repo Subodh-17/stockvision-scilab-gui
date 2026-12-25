@@ -61,7 +61,7 @@ Automated coverage that does **not** replace this list:
 - [ ] Switch to the **Interpretation** tab on the Info panel: displays dynamic quantitative research commentary
       covering model ranking, naive comparison, directional timing, sample power, walk-forward regime variation,
       and methodological limitations.
-- [ ] Model Status becomes VALIDATED once walk-forward has run.
+- [ ] Model status becomes WALK-FORWARD DONE once walk-forward has run.
 
 ## E. Walk-forward validation
 - [ ] Click **Walk Forward Validation**: one row per fold with test-row range and RMSE per model, plus

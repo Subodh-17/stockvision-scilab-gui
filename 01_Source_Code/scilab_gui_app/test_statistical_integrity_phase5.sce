@@ -228,9 +228,9 @@ assert_near(norm(m_naive.y_true - m_ridge.y_true), 0.0, 1e-12, "Naive and Ridge 
 
 
 // ============================================================================
-// Group 7: Prediction Interval Coverage Calibration
+// Group 7: Prediction Interval Checks and Measured Test Coverage
 // ============================================================================
-mprintf("\n--- Group 7: Prediction Interval Calibration ---\n");
+mprintf("\n--- Group 7: Prediction Interval Checks and Measured Test Coverage ---\n");
 // Ridge prediction interval width and degrees of freedom
 assert_true(m_ridge.ci_hi > m_ridge.ci_lo, "Ridge 95% prediction interval upper > lower");
 assert_true(m_ridge.model.df > 0, "Ridge effective degrees of freedom is positive");
@@ -240,6 +240,15 @@ assert_true(m_ridge.model.train_residual_std > 0, "Ridge residual standard error
 assert_true(m_ar.ci_hi > m_ar.ci_lo, "AR 95% prediction interval upper > lower");
 assert_true(m_ar.model.df > 0, "AR degrees of freedom is positive");
 assert_true(m_ar.model.train_residual_std > 0, "AR residual standard error is strictly positive");
+
+// The width is nominal: count how often it held on the test window
+for m_cov = list(m_naive, m_ar, m_es, m_ridge)
+    n_held = 0;
+    for i_cov = 1:m_cov.n_test
+        if abs(m_cov.y_true(i_cov) - m_cov.y_pred(i_cov)) <= (m_cov.ci_hi - m_cov.ci_lo) / 2 then n_held = n_held + 1; end
+    end
+    assert_true(m_cov.interval_test_hits == n_held, m_cov.label + " interval_test_hits matches a day-by-day count");
+end
 
 
 // ============================================================================

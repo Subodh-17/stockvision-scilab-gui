@@ -46,8 +46,10 @@ Everything is core Scilab, with no toolboxes and no external dependencies:
 
 AR and Ridge are linear models. They are **not** LSTMs and not neural networks. Forecasting and Mode A briefings run 100% offline with zero external AI calls; optional **Mode B** natural-language explanations call Google Gemini (`generativelanguage.googleapis.com`) only when explicitly configured with an API key. Press **Model Info** in the app for each model's purpose, equations, assumptions and limitations.
 
+**Read the 95% as nominal.** Widths come from training errors, and later price moves can be larger. The results panel therefore shows how many test days the width held. On the bundled Volatile Stock data (80/20 split, default settings) it held 45 of 60 days for Linear Regression, 42 for AR and 39 for Ridge.
+
 **Defensible Forecast Uncertainty (Approximate 95% Prediction Intervals):**
-Rather than arbitrary heuristic percentage bands, StockVision computes approximate 95% prediction intervals for next-day forecasts:
+Rather than arbitrary heuristic percentage bands, StockVision computes nominal 95% prediction intervals for next-day forecasts:
 - For **Ridge Regression (L2)**, the interval incorporates parameter shrinkage, effective degrees of freedom $\text{df}_{\text{eff}} = n - \text{Tr}(2H_\lambda - H_\lambda H_\lambda^T)$, and out-of-sample observation leverage $h_* = z_* (Z^TZ + \lambda I)^{-1} (Z^TZ) (Z^TZ + \lambda I)^{-1} z_*^T$:
   $$\hat{y}_* \pm t_{0.975, \, \text{df}_{\text{eff}}} \cdot s_{\text{ridge}} \sqrt{1 + h_*}$$
 - For **OLS Linear Regression** and **AR time-series**, the interval accounts for unbiased residual variance $s_e^2 = \frac{1}{n-k-1} \sum e_i^2$ and observation leverage $h = x_* (X^T X)^{-1} x_*^T$:
