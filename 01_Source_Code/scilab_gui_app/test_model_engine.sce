@@ -439,6 +439,13 @@ sg = generate_signal(100, 103, 0.5, -0.5, 1); check(sg.action == "NO SIGNAL", "s
 sg = generate_signal(100, 103, 0.5, -0.5, 0.9); check(sg.action == "BUY", "signal: model better than naive -> BUY");
 sg = generate_signal(100, 97, 0.5, -0.5, 0.9); check(sg.action == "SELL", "signal: model better than naive -> SELL");
 sg = generate_signal(100, 97, 0.5, -0.5); check(sg.action == "SELL", "signal: without a skill value the thresholds decide");
+sg = generate_signal(100, 103, 0.5, -0.5, %nan); check(sg.action == "NO SIGNAL", "signal: explicit NaN skill fails closed -> NO SIGNAL");
+sg = generate_signal(100, 103, 0.5, -0.5, %inf); check(sg.action == "NO SIGNAL", "signal: Inf skill -> NO SIGNAL");
+sg = generate_signal(100, 103, 0.5, -0.5, 0); check(sg.action == "BUY", "signal: zero error (perfect) skill -> BUY");
+m_flat_bad = compute_metrics(ones(6, 1) * 100, ones(6, 1) * 105, ones(6, 1) * 100);
+check(isinf(m_flat_bad.theil_u2) & m_flat_bad.theil_u2 > 0, "Theil U2: worse than zero-error naive on flat series -> +Inf");
+sg_flat_bad = generate_signal(100, 105, 0.5, -0.5, m_flat_bad.theil_u2);
+check(sg_flat_bad.action == "NO SIGNAL", "signal: flat-series losing model -> NO SIGNAL");
 
 // 7d. Edge case: a single-row series can't generate any signal (need i-1) --
 // must not crash, and must just return the starting capital unchanged.

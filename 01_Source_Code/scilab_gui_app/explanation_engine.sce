@@ -717,6 +717,10 @@ function lines = ee_generate_offline_explanation(snap)
     // -----------------------------------------------------------------------
     // SECTION 1: Executive Forecast Summary
     // -----------------------------------------------------------------------
+    sig_detail = " (Thresholds: BUY >= +" + ee_fmt_num(snap.buy_threshold, 2) + "%, SELL <= " + ee_fmt_num(snap.sell_threshold, 2) + "%)";
+    if snap.active_signal == "NO SIGNAL" then
+        sig_detail = " (suppressed: model did not beat the naive guess, or skill vs naive is unavailable)";
+    end
     lines = [lines; ..
         "--- 1. EXECUTIVE FORECAST SUMMARY ---"; ..
         "  Target Asset:     " + snap.symbol + " (" + snap.exchange + " | " + snap.currency + ")"; ..
@@ -724,7 +728,7 @@ function lines = ee_generate_offline_explanation(snap)
         "  Current Price:    " + ee_fmt_num(snap.last_close, 2) + " " + snap.currency + " (Close on " + snap.date_last + ")"; ..
         "  Active Model:     " + snap.active_model_name; ..
         "  Point Forecast:   " + ee_fmt_num(snap.active_next_price, 2) + " " + snap.currency + " (" + ee_fmt_pct(snap.active_pct_change, 2) + " predicted change)"; ..
-        "  Trading Signal:   " + snap.active_signal + " (Thresholds: BUY >= +" + ee_fmt_num(snap.buy_threshold, 2) + "%, SELL <= " + ee_fmt_num(snap.sell_threshold, 2) + "%)"];
+        "  Trading Signal:   " + snap.active_signal + sig_detail];
 
     // Below 19 test days the range cannot be calibrated, so it is never called 95%.
     is_rough_band = ~snap.interval_calibrated;
@@ -754,8 +758,14 @@ function lines = ee_generate_offline_explanation(snap)
             "                    Confidence is bounded by the " + band_noun + " width."];
     else
         lines = [lines; ..
-            "  Interpretation:   Model projects downward price adjustment of " + ee_fmt_pct(snap.active_pct_change, 2) + "."; ..
-            "                    Risk mitigation suggests defensive positioning or HOLD/SELL."];
+            "  Interpretation:   Model projects downward price adjustment of " + ee_fmt_pct(snap.active_pct_change, 2) + "."];
+        if snap.active_signal == "NO SIGNAL" then
+            lines = [lines; ..
+                "                    Signal is suppressed because the model did not beat the naive baseline."];
+        else
+            lines = [lines; ..
+                "                    Confidence is bounded by the " + band_noun + " width."];
+        end
     end
     lines = [lines; ""];
 
@@ -942,8 +952,8 @@ function lines = ee_generate_offline_explanation(snap)
     // -----------------------------------------------------------------------
     lines = [lines; ..
         "--- 7. SUGGESTED ANALYTICAL ACTIONS ---"; ..
-        "  - If Theil U2 > 1.0: Switch to Ridge Regression (L2) to prevent collinear overfitting,"; ..
-        "    or adopt a conservative HOLD strategy."; ..
+        "  - If Theil U2 >= 1.0: Signals are suppressed (NO SIGNAL). Compare models against"; ..
+        "    the naive baseline across walk-forward folds before relying on point forecasts."; ..
         "  - If Disagreement Spread > 2%: Run 5-fold Walk-Forward Validation to observe which"; ..
         "    model exhibited the lowest variance across changing market regimes."; ..
         "  - Sensitivity Test: Adjust the Train/Test slider to 70% or 85% to test whether"; ..

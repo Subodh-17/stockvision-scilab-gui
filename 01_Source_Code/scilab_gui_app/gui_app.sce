@@ -148,10 +148,12 @@ function out = to_html_lines(lines)
         end
         col = ""; is_bold = %f;
         if part(raw, 1:7) == "Signal:" then
-            words = tokens(raw, " ");
+            rest = stripblanks(part(raw, 8:$));
+            words = tokens(rest, " ");
             action = "";
-            if size(words, "*") >= 2 then action = words(2); end
-            if action == "BUY" then col = "#057a28"; is_bold = %t;
+            if size(words, "*") >= 1 then action = words(1); end
+            if part(rest, 1:9) == "NO SIGNAL" then col = "#b45309"; is_bold = %t;
+            elseif action == "BUY" then col = "#057a28"; is_bold = %t;
             elseif action == "SELL" then col = "#c52222"; is_bold = %t;
             else col = "#b45309"; is_bold = %t; end
         elseif strindex(raw, "does NOT beat") <> [] | strindex(raw, "No StockVision model") <> [] then
@@ -1335,10 +1337,11 @@ function on_about()
     show_dialog("About StockVision V3", ["StockVision V3 -- Quantitative Research & Forecasting Terminal (Scilab)."; ..
         "5-model shared-window suite: Linear Regression, Ridge Regression (L2),"; ..
         "AR(p) time-series, and Holt exponential smoothing vs Naive baseline."; ..
-        "Includes expanding-window walk-forward CV and lagged backtest vs buy & hold."; " "; ..
-        "Uncertainty & AI: 95% ranges from past forecast errors on the test window (all"; ..
-        "models; rough range below 19 test days), Mode A offline quantitative briefing,"; ..
-        "and optional Mode B Google Gemini API explanation (header-only auth)."; " "; ..
+        "Includes expanding-window walk-forward CV and backtest vs buy & hold"; ..
+        "(fills at the forecast-origin close, optimistic assumption)."; " "; ..
+        "Uncertainty & Explanation: 95% ranges from past forecast errors on the test"; ..
+        "window (all models; rough range below 19 test days), offline rules-based"; ..
+        "explanation, and optional Google Gemini cloud explanation (header-only auth)."; " "; ..
         "Security: Header-based auth with strict HTTPS host allowlists for Twelve Data"; ..
         "(api.twelvedata.com) and Gemini (generativelanguage.googleapis.com)."; " "; ..
         "Educational research tool, not financial advice. Bundled data is synthetic."], "info");
