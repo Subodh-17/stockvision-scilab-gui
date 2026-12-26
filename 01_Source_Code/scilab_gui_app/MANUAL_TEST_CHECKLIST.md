@@ -98,15 +98,15 @@ Use a window of about 1500 x 980 and the Tech Growth dataset unless stated. Capt
 
 | File | Steps |
 |---|---|
-| 01_Main_Analysis_Screen.png | Dataset = Volatile; Run Analysis. |
-| 02_Five_Model_Comparison.png | Compare Models. |
-| 03_Data_Quality_Provenance.png | File > Load Custom CSV > `messy_demo_data_quality.csv`; Data Quality tab. |
-| 04_AI_Insights_Offline_Mode.png | Explanation tab with the online option off. |
+| 01_Main_Analysis_Screen.png | Dataset = Volatile; Model = Ridge Regression (L2); Run Analysis. |
+| 02_Five_Model_Comparison.png | Compare Models; Interpretation tab. |
+| 03_Data_Quality_Provenance.png | Data Quality tab (still on Volatile). |
+| 04_AI_Insights_Offline_Mode.png | Explanation tab with `Offline (rules)` selected; Explain Forecast. |
 | 05_Representative_Export_Report.png | Run Backtest; Assumptions tab. |
-| 06_Model_Comparison_Integrated.png | Reset; Compare Models. |
-| 07_Backtest_Integrated.png | Reset; Run Analysis; Run Backtest. |
-| 08_Walk_Forward_Validation.png | Reset; dataset = Volatile; folds = 6; Walk Forward Validation. |
-| 09_Final_Dashboard.png | Reset; Run Analysis; Compare Models; Run Backtest. |
+| 06_Model_Comparison_Integrated.png | Switch Model to Linear Regression (keeps 5-model comparison); Data Quality tab. |
+| 07_Backtest_Integrated.png | Dataset = Tech Growth; Model = AR Time-Series; Run Analysis; Compare Models; Run Backtest; Interpretation tab. |
+| 08_Walk_Forward_Validation.png | Dataset = Blue Chip; Model = Exponential Smoothing; folds = 5; Walk Forward Validation; Run Backtest; Data Quality tab. |
+| 09_Final_Dashboard.png | Dataset = Tech Growth; Model = Ridge Regression (L2); Run Analysis; Compare Models; Run Backtest; Explain Forecast; Interpretation tab. |
 
-The committed screenshots were produced automatically with `tools/capture_screens.sce` on a virtual display
-(Scilab 2024.0.0, Linux). `xs2png` does not capture uicontrols, so a screen capture is required.
+The committed screenshots were produced automatically with `tools/capture_screens.sce`
+(Scilab 2026.1.0, Windows). `xs2png` does not capture uicontrols, so a screen capture is required.

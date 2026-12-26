@@ -529,6 +529,8 @@ function m = compute_metrics(y_true, y_pred, y_prev)
             m.theil_u2 = m.rmse / rmse_naive;
         elseif m.rmse < 1e-12 then
             m.theil_u2 = 1.0;
+        elseif ~isnan(m.rmse) then
+            m.theil_u2 = %inf;
         end
     end
 
@@ -1740,10 +1742,12 @@ endfunction
 function signal = generate_signal(current_price, predicted_price, buy_threshold, sell_threshold, theil_u2)
     // BUY / SELL / HOLD from the predicted % change. SELL means "exit a long
     // position": the app never shorts. Optional theil_u2 = the model's test RMSE
-    // over the naive one: at 1 or more the model has shown no skill, so no signal.
-    if argn(2) < 5 then theil_u2 = %nan; end
+    // over the naive one: when supplied, non-finite/NaN or >= 1 suppresses the
+    // signal (fail-closed when skill vs naive is not proven < 1).
+    has_u2 = (argn(2) >= 5);
+    if ~has_u2 then theil_u2 = %nan; end
     pct_change = (predicted_price - current_price) / current_price * 100;
-    if theil_u2 >= 1 then
+    if has_u2 & (isnan(theil_u2) | theil_u2 >= 1) then
         action = "NO SIGNAL";
     elseif pct_change >= buy_threshold then
         action = "BUY";

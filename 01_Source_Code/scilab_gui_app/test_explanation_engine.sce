@@ -176,6 +176,15 @@ lines_nf = ee_generate_offline_explanation(snap_naive_first);
 text_nf = strcat(lines_nf, " ");
 assert_true(strindex(text_nf, "CRITICAL BENCHMARK FINDING: Naive persistence") <> [], "Naive #1 rank prominently flagged to user");
 
+// Test NO SIGNAL suppression explanation (no misleading threshold/HOLD-SELL advice)
+snap_sup = snap_tech;
+snap_sup.active_signal = "NO SIGNAL";
+snap_sup.active_pct_change = -1.5;
+text_sup = strcat(ee_generate_offline_explanation(snap_sup), " ");
+assert_true(strindex(text_sup, "suppressed: model did not beat the naive guess") <> [], "Offline briefing explains why NO SIGNAL is suppressed");
+assert_true(isempty(strindex(text_sup, "defensive positioning or HOLD/SELL")), "Offline briefing drops prescriptive HOLD/SELL advice when signal is suppressed");
+assert_true(isempty(strindex(text_sup, "adopt a conservative HOLD strategy")), "Offline briefing uses neutral NO SIGNAL action guidance for U2 >= 1.0");
+
 
 // ============================================================================
 // Group 5: Prediction Intervals & Uncertainty Calibration
