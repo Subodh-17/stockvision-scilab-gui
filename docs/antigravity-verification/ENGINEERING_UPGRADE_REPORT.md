@@ -1,7 +1,7 @@
 # Engineering Upgrade Report (`audit/antigravity-excellence`)
 
-**Date:** 2026-12-26  
-**Branch:** `audit/antigravity-excellence` (branched off `7b60895`; `fix/engineering-excellence` preserved untouched at `7b60895`)  
+**Date:** 2026-12-26
+**Branch:** `audit/antigravity-excellence` (branched off `7b60895`; `fix/engineering-excellence` preserved untouched at `7b60895`)
 **Policy:** Minimal, surgical fixes only for confirmed defects; zero refactoring bloat; no push/merge.
 
 ## 1. Changes Applied

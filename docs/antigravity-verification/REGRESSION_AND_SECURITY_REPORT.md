@@ -1,6 +1,6 @@
 # Regression and Security Report
 
-**Date:** 2026-12-26  
+**Date:** 2026-12-26
 **Scope:** `7fab087..7b60895` plus Antigravity fixes on `audit/antigravity-excellence`
 
 ## 1. Security Posture (Re-verified)

@@ -1,6 +1,6 @@
 # Final Quality Scorecard — StockVision (Scilab 2026.1.0)
 
-**Date:** 2026-12-26  
+**Date:** 2026-12-26
 **Note:** Antigravity scored independently from live execution, diff inspection, visual screenshot review, and ToUnicode PDF decoding. Scores are not copied from Claude.
 
 ## 1. Eight-Dimension Rubric Comparison (100 points)
@@ -30,5 +30,5 @@ Why Antigravity rates AI slop slightly higher than Claude (`36` at `7b60895`, `3
 
 ## 3. Final Verdict
 
-**PASS — Ready for owner review/merge of `audit/antigravity-excellence`.**  
+**PASS — Ready for owner review/merge of `audit/antigravity-excellence`.**
 Claude's core engineering fixes (`be4c6a6` backtest timing and `7b60895` trailing-space cleanup) are verified sound. No P0 or P1 defects remain. Five P2/P3 defects missed or introduced by Claude (`AG-1`–`AG-6`) are fixed with regression tests on `audit/antigravity-excellence`; three minor documentation/formatting items (`AG-7`–`AG-9`) remain open and transparently recorded.

@@ -1,9 +1,9 @@
 # Antigravity Independent Verification — StockVision (Scilab 2026.1.0)
 
-**Date:** 2026-12-26  
-**Worktree:** `E:\Projects_Archive\Historical_Workspaces\StockVision\excellence`  
-**Audited Commit (Claude):** `7b60895` on `fix/engineering-excellence` (pre-Claude base: `7fab087`; note PR #9 already merged `7b60895` to `origin/main` as `b516f27`)  
-**Fix Branch (Antigravity):** `audit/antigravity-excellence` (branched off `7b60895`; `fix/engineering-excellence` untouched)  
+**Date:** 2026-12-26
+**Worktree:** `E:\Projects_Archive\Historical_Workspaces\StockVision\excellence`
+**Audited Commit (Claude):** `7b60895` on `fix/engineering-excellence` (pre-Claude base: `7fab087`; note PR #9 already merged `7b60895` to `origin/main` as `b516f27`)
+**Fix Branch (Antigravity):** `audit/antigravity-excellence` (branched off `7b60895`; `fix/engineering-excellence` untouched)
 **Verdict:** **PASS WITH MINOR FIXES APPLIED** — Claude's core backtest timing fix (`be4c6a6`) is mathematically sound with zero lookahead bias and zero off-by-one error. Antigravity uncovered and fixed 4 real P2 defects missed or introduced by Claude (`theil_u2` flat-series `%nan` fail-open, explicit 5-arg `%nan` fail-open, inaccurate `MANUAL_TEST_CHECKLIST.md`, stale `on_about()` and `NO SIGNAL` offline briefing text), and documented remaining minor doc drifts.
 
 ## 1. Environment & Git Baseline
