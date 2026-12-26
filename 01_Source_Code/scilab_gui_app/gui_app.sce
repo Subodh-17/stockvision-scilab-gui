@@ -1197,7 +1197,7 @@ function on_ai_mode_changed()
     else
         app_state.ai_mode = "offline";
         app_state.ai_explanation = [];
-        set_status("Explanation mode: Deterministic Offline (zero network / pure Scilab).", "info");
+        set_status("Explanation mode: offline rules, no network.", "info");
         if app_state.info_tab == "ai" | app_state.info_tab == "insights" then
             refresh_ai_insights(%f);
         end
@@ -1237,9 +1237,9 @@ function on_explain()
         if used_mode == "AI_GEMINI_LIVE" | used_mode == "AI_GEMINI_MOCK" then
             set_status("Forecast explanation generated via Google Gemini AI Assistant.", "ok");
         elseif used_mode == "FALLBACK_TO_OFFLINE" then
-            set_status("AI request unavailable -> Reverted to Deterministic Offline briefing.", "info");
+            set_status("The AI service did not answer. Showing the offline explanation.", "info");
         else
-            set_status("Deterministic offline quantitative briefing generated.", "ok");
+            set_status("Offline explanation ready.", "ok");
         end
     catch
         err = lasterror();
@@ -1553,7 +1553,7 @@ gui.ai_mode_popup = uicontrol(gui.fig, "style", "popupmenu", ..
     "string", "Offline (rules)|Google Gemini (cloud)", ..
     "units", "normalized", "position", [LX 0.158 LW 0.026], "fontsize", 10, "fontname", "Segoe UI", "value", 1, ..
     "callback", "on_ai_mode_changed()", "tooltipstring", "Offline: fixed rules, no AI. Cloud: text written by Google Gemini, needs your own key");
-gui.btn_explain = mk_button("Explain Forecast", LX, 0.118, LW, "on_explain()", "Generate evidence-grounded briefing from computed forecasts", 0.034);
+gui.btn_explain = mk_button("Explain Forecast", LX, 0.118, LW, "on_explain()", "Explain the current forecast in words", 0.034);
 gui.btn_export = mk_button("Export Results", LX, 0.078, LW, "on_export()", "Save report (.txt) + CSV tables, a CSV, or chart PDF", 0.034);
 gui.btn_info = mk_button("Model Info", LX, 0.040, 0.092, "on_model_info()", "Assumptions and limitations of the selected model", 0.032);
 gui.btn_reset = mk_button("Reset", LX + 0.098, 0.040, 0.092, "on_reset()", "Restore default settings and clear results", 0.032);
@@ -1593,7 +1593,7 @@ gui.tab_interp = uicontrol(gui.fig, "style", "pushbutton", "string", "Interpreta
     "tooltipstring", "Dynamic quantitative research interpretation & statistical conclusions");
 gui.tab_ai = uicontrol(gui.fig, "style", "pushbutton", "string", "Explanation", "units", "normalized", ..
     "position", [0.920 y_tab 0.070 0.024], "fontsize", 10, "fontname", "Segoe UI", "callback", "show_info_tab(""ai"")", ..
-    "tooltipstring", "Evidence-grounded forecast explanation, model disagreement & uncertainty intelligence");
+    "tooltipstring", "Forecast explained in words, with model disagreement and uncertainty");
 
 // Row B: results (widened) + comparison/ranking (all 5 models) + comparison chart
 [gui.lb_res, gui.head_res] = mk_list_panel("MODEL RESULTS", RX, 0.344, 0.228, 0.306);

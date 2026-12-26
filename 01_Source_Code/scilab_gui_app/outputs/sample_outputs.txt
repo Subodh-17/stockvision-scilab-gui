@@ -72,7 +72,7 @@ QUANTITATIVE RESEARCH INTERPRETATION
    not proof of persistent market-beating alpha.
 
 6. METHODOLOGICAL LIMITATIONS:
-   - Assumes stationarity and frictionless execution at the daily close.
+   - Assumes stationarity, and fills at the daily close with a fixed cost and slippage.
    - Forecast intervals assume homoscedastic innovations.
    - Bundled datasets are synthetic. NOT financial advice.
 
