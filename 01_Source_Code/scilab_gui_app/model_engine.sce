@@ -2414,7 +2414,7 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
             data_note = "   - Offline mock market fixture for validation. NOT financial advice.";
         end
     end
-    lines = [lines; "   - Assumes stationarity and frictionless execution at the daily close."; ..
+    lines = [lines; "   - Assumes stationarity, and fills at the daily close with a fixed cost and slippage."; ..
              "   - Forecast intervals assume homoscedastic innovations."; ..
              data_note];
 endfunction
@@ -2640,7 +2640,7 @@ function lines = build_report_lines(rep)
     end
     if isfield(rep, "explanation") & size(rep.explanation, "*") > 0 then
         lines = append_line(lines, rule);
-        lines = append_line(lines, "FORECAST INTELLIGENCE & EXPLANATION");
+        lines = append_line(lines, "FORECAST EXPLANATION");
         d = rep.explanation;
         for k = 1:size(d, 1); lines = append_line(lines, d(k)); end
     end

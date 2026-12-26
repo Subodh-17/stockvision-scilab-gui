@@ -194,7 +194,7 @@ export_report_txt(test_txt_path, rep_export);
 audit_assert(isfile(test_txt_path), "export_report_txt wrote e2e_audit_report.txt");
 txt_content = mgetl(test_txt_path);
 audit_assert(strindex(strcat(txt_content, " "), "STOCKVISION V3 RESULTS REPORT") <> [], "TXT report contains header");
-audit_assert(strindex(strcat(txt_content, " "), "FORECAST INTELLIGENCE & EXPLANATION") <> [], "TXT report includes Forecast Intelligence section");
+audit_assert(strindex(strcat(txt_content, " "), "FORECAST EXPLANATION") <> [], "TXT report includes forecast explanation section");
 audit_assert(strindex(strcat(txt_content, " "), "Tech Growth Stock") <> [], "TXT report contains correct asset label");
 
 export_results_csv(test_csv_path, rep_export);

@@ -688,8 +688,8 @@ function lines = ee_generate_offline_explanation(snap)
 
     lines = [ ..
         "================================================================================"; ..
-        "  STOCKVISION FORECAST INTELLIGENCE & EXPLANATION BRIEFING"; ..
-        "  Mode: Deterministic Offline Quantitative Intelligence Layer"; ..
+        "  FORECAST EXPLANATION"; ..
+        "  Mode: offline rules (no AI, no network)"; ..
         "================================================================================"; ..
         ""];
 
@@ -1215,9 +1215,9 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
                 text_lines = strsplit(text_out, ascii(10));
                 lines = [ ..
                     "================================================================================"; ..
-                    "  STOCKVISION FORECAST INTELLIGENCE & EXPLANATION BRIEFING"; ..
+                    "  FORECAST EXPLANATION"; ..
                     "  Mode: Evidence-Grounded AI Assistant (Google Gemini API — Mock Fixture)"; ..
-                    "  Notice: Natural language briefing strictly grounded in Scilab quantitative output."; ..
+                    "  Recorded reply used by the tests, not a live answer. Does not constitute financial or investment advice."; ..
                     "================================================================================"; ..
                     ""; ..
                     text_lines; ..
@@ -1386,9 +1386,9 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
         end
         lines = [ ..
             "================================================================================"; ..
-            "  STOCKVISION FORECAST INTELLIGENCE & EXPLANATION BRIEFING"; ..
+            "  FORECAST EXPLANATION"; ..
             "  Mode: Evidence-Grounded AI Assistant (Google Gemini: " + model_u + ")"; ..
-            "  Notice: Natural language briefing strictly grounded in Scilab quantitative output."; ..
+            "  Written by Google Gemini from the numbers computed here. Check it against them."; ..
             "          Does not constitute financial or investment advice."; ..
             "================================================================================"; ..
             ""; ..
@@ -1408,7 +1408,7 @@ function [lines, status_msg, used_mode] = ee_generate_ai_explanation(snap, cfg)
         "================================================================================"; ..
         "  [AI MODE DIAGNOSTIC NOTICE]"; ..
         "  External AI provider failed: " + clean_fail; ..
-        "  -> Seamlessly reverted to Mode A (Deterministic Offline Quantitative Intelligence)."; ..
+        "  -> Showing the offline explanation instead."; ..
         "================================================================================"; ..
         ""];
     lines = [banner; lines];
