@@ -111,6 +111,23 @@ bad = TMPDIR + "/bad.csv"; mputl(["Date,Open,High,Low,Close,Vol"; "2024-01-01,1,
 app_state.custom_path = bad; app_state.dataset_idx = 4;
 ok = load_current_dataset();
 ck(~ok & ~has(app_state.data), "bad CSV: load fails cleanly with an error, no crash");
+// Dropped rows stay visible after loading
+part_bad = TMPDIR + "/part_bad.csv"; pb = mgetl(app_state.dataset_files(3)); pb = pb(1:121); pb(9) = "2024-13-45,1,1,1,1,1"; mputl(pb, part_bad);
+use_custom_csv(part_bad);
+ck(strindex(get(gui.status, "string"), "Dropped 1 of 120 rows") <> [], "own CSV: the status bar keeps the dropped-row count after loading");
+// The explanation follows edited thresholds
+on_run_analysis();
+set(gui.ed_buy, "string", "90"); set(gui.ed_sell, "string", "-90"); on_strategy_changed();
+ck(strindex(strcat(app_state.info_ai, " "), app_state.signal.action) <> [] & strindex(strcat(app_state.info_ai, " "), "90.00%") <> [], "strategy change: the explanation is rebuilt with the new thresholds");
+set(gui.ed_buy, "string", "0.5"); set(gui.ed_sell, "string", "-0.5"); on_strategy_changed();
+// Gemini chosen without a key
+key_a = getenv("STOCKVISION_AI_KEY", ""); key_b = getenv("GEMINI_API_KEY", "");
+setenv("STOCKVISION_AI_KEY", ""); setenv("GEMINI_API_KEY", "");
+set(gui.ai_mode_popup, "value", 2); on_ai_mode_changed(); on_explain();
+ck(strindex(get(gui.status, "string"), "Gemini is not set up") <> [], "Explain Forecast: Gemini without a key says so");
+set(gui.ai_mode_popup, "value", 1); on_ai_mode_changed();
+if key_a <> "" then setenv("STOCKVISION_AI_KEY", key_a); end
+if key_b <> "" then setenv("GEMINI_API_KEY", key_b); end
 // The user's own CSV is the data in use whenever it is the selected entry
 own = TMPDIR + "/own_prices.csv";
 own_rows = mgetl(app_state.dataset_files(3)); mputl(own_rows(1:121), own);

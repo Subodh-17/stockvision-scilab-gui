@@ -483,6 +483,7 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
 
     // 4. Multi-Model Comparison & Disagreement
     snap.has_comparison = (typeof(cmp_res) == "st" && isfield(cmp_res, "results") && size(cmp_res.results) > 0);
+    snap.wf_vs_naive = %nan;   // walk-forward error of the active model over the naive one
     if snap.has_comparison then
         snap.n_models = size(cmp_res.labels, 1);
         snap.model_labels = cmp_res.labels;
@@ -511,6 +512,9 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
             end
             if isfield(cmp_res, "M") & size(cmp_res.M, 2) >= 6 then
                 wf_rmse_vec(i) = cmp_res.M(i, 6);
+                if typeof(analysis_res) == "st" && isfield(analysis_res, "name") && analysis_res.name == r_item.name & wf_rmse_vec(1) > 0 then
+                    snap.wf_vs_naive = wf_rmse_vec(i) / wf_rmse_vec(1);
+                end
             end
             if snap.has_data & snap.last_close > 0 then
                 sig = generate_signal(snap.last_close, r_item.next_price, snap.buy_threshold, snap.sell_threshold, u2_vec(i));
@@ -836,9 +840,16 @@ function lines = ee_generate_offline_explanation(snap)
         if snap.theil_u2_vs_naive < 0.98 then
             imprv = (1.0 - snap.theil_u2_vs_naive) * 100.0;
             lines = [lines; ..
-                "  Theil U2 Meaning:    U2 < 1.0 indicates genuine predictive skill. The active model"; ..
-                "                       achieves a " + ee_fmt_num(imprv, 1) + "% RMSE reduction relative to the random-walk"; ..
-                "                       naive persistence baseline (y_{t+1} = y_t)."];
+                "  Theil U2 Meaning:    On these test days the active model had " + ee_fmt_num(imprv, 1) + "% lower RMSE than"; ..
+                "                       guessing yesterday''s closing price. This can happen by chance: some model"; ..
+                "                       did as well on 26% of 800 random 120-day price series."];
+            if isnan(snap.wf_vs_naive) then
+                lines = [lines; "                       Click Compare Models to check it on more periods."];
+            elseif snap.wf_vs_naive < 1 then
+                lines = [lines; "                       It also had the lower error in walk-forward validation. It may still be chance."];
+            else
+                lines = [lines; "                       Walk-forward validation did not confirm it, so treat it as chance."];
+            end
         elseif snap.theil_u2_vs_naive > 1.02 then
             worse = (snap.theil_u2_vs_naive - 1.0) * 100.0;
             lines = [lines; ..
