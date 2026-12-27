@@ -2,7 +2,9 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
-## [Unreleased]
+## [3.1.1] - 2026-12-27
+
+Replaces 3.1.0 for anyone who loads their own CSV. If you picked your CSV again after another dataset, run that analysis again: it may have used the other dataset's prices.
 
 ### Fixed
 - **Your own CSV:** choosing it again after another dataset now loads your file. Before, the other dataset stayed in use under your file's name, and an analysis or export showed the wrong prices.
