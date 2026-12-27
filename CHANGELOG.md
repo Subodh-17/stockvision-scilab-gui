@@ -2,6 +2,19 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
+## [3.1.3] - 2026-12-28
+
+### Changed
+- **Signal:** BUY and SELL now also need walk-forward validation to confirm that the model beats the naive guess. Before, one lucky test window was enough. On 1,200 random price series, where no model can have skill, the share where some model showed a BUY or SELL fell from 16% to 1.4%. On 400 series with a real pattern, it fell from 71% to 62%. Data too short for walk-forward gives NO SIGNAL.
+- Compare Models and Walk-Forward update the signal, so it always matches the folds on screen.
+
+### Fixed
+- `default_outputsize` in the market data settings is used (1 to 5000 bars). It was read and then ignored.
+- Section headings in the explanation are no longer greyed out like divider lines.
+
+### Removed
+- Two settings that did nothing: `supported_exchanges` and `fallback_to_offline`.
+
 ## [3.1.2] - 2026-12-27
 
 ### Fixed

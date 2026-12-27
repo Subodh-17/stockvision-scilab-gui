@@ -74,7 +74,6 @@ cfg_def = ee_default_config();
 assert_equal(cfg_def.provider, "gemini", "Default provider is gemini");
 assert_equal(cfg_def.model, "gemini-3.5-flash-lite", "Default model is gemini-3.5-flash-lite");
 assert_equal(cfg_def.timeout_seconds, 15, "Default timeout is 15 seconds");
-assert_equal(cfg_def.fallback_to_offline, %t, "Fallback to offline enabled by default");
 
 // Env var resolution test
 setenv("STOCKVISION_AI_KEY", "test_secret_key_env_9988");
@@ -118,8 +117,11 @@ assert_equal(snap_tech.last_close, d_tech.close($), "Last observed close matches
 assert_true(snap_tech.active_next_price > 0, "Point forecast is positive");
 assert_equal(snap_tech.active_signal, "NO SIGNAL", "A +0.67% forecast gives no signal when the model loses to the naive guess");
 r_good = r_lr; r_good.metrics.theil_u2 = 0.9;
+snap_unchecked = ee_build_snapshot(d_tech, r_good, nv_lr, [], [], [], params);
+assert_equal(snap_unchecked.active_signal, "NO SIGNAL", "A good test result alone gives no signal until walk-forward has checked it");
+r_good.wf_vs_naive = 0.95;
 snap_good = ee_build_snapshot(d_tech, r_good, nv_lr, [], [], [], params);
-assert_equal(snap_good.active_signal, "BUY", "The same forecast is a BUY when the model beats the naive guess");
+assert_equal(snap_good.active_signal, "BUY", "The same forecast is a BUY when the model beats the naive guess in the test and in walk-forward");
 assert_equal(snap_tech.train_rows, 240, "Training rows matches 80% split (240)");
 assert_equal(snap_tech.test_rows, 60, "Test rows matches 20% test window (60)");
 
