@@ -173,6 +173,16 @@ bad_date_lines(5) = "2024-13-45,100,101,99,100,1000";   // invalid month AND day
 write_csv(TMP + "bad_dates.csv", bad_date_lines);
 d_bd = load_dataset(TMP + "bad_dates.csv");
 check(d_bd.n == 34, "load_dataset: a single malformed-date row is dropped, not fatal to the whole file");
+check(or(format_data_quality(data_quality_summary(d_bd, 0.8), "x") == "Dropped on load:     1 of 35 rows (1 with a bad date)"), ..
+      "data quality: the panel counts dropped rows and bad dates");
+
+// Quoted numbers with separators, as Indian price files write them
+q_lines = good_lines;
+q_lines(5) = strsubst(part(good_lines(5), 1:10), " ", "") + ",""1,23,400"",""1,23,456.50"",""1,23,300"",""1,23,400"",""10,00,000""";
+write_csv(TMP + "quoted.csv", q_lines);
+d_q = load_dataset(TMP + "quoted.csv");
+check(d_q.n == 35 & d_q.high(4) == 123456.5 & d_q.volume(4) == 1000000, "load_dataset: quoted Indian numbers are read, not dropped");
+check(split_csv_line("a,""1,5"",""12,34""")(2) == "1,5" & split_csv_line("a,""1,5"",""12,34""")(3) == "12,34", "split_csv_line: a comma that does not group thousands is kept, so the row is refused");
 check(size(d_bd.warnings, 1) > 0, "load_dataset: dropping a malformed-date row produces a warning");
 
 // Constant prices through the full pipeline: every LR feature has zero

@@ -110,9 +110,35 @@ function [y, m, d, ok] = parse_iso_date(s)
 endfunction
 
 
+function fields = split_quoted_csv_line(line)
+    // Fields in double quotes may hold commas. Grouped numbers ("1,23,456.50") lose their separators.
+    fields = []; cur = ""; quoted = %f;
+    for pos = 1:length(line)
+        ch = part(line, pos);
+        if ch == """" then
+            quoted = ~quoted;
+        elseif ch == "," & ~quoted then
+            fields = [fields, cur]; cur = "";
+        else
+            cur = cur + ch;
+        end
+    end
+    fields = [fields, cur];
+    for j = 1:size(fields, 2)
+        if regexp(stripblanks(fields(j)), "/^\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?$/") <> [] then
+            fields(j) = strsubst(fields(j), ",", "");
+        end
+    end
+endfunction
+
+
 function fields = split_csv_line(line)
     // Splits on commas into a 1xN string row. Two passes (count, then fill)
     // so the result is preallocated as a string matrix.
+    if strindex(line, """") <> [] then
+        fields = split_quoted_csv_line(line);
+        return;
+    end
     n = length(line);
     n_commas = 0;
     for pos = 1:n
@@ -2066,6 +2092,7 @@ function lines = format_data_quality(dq, label)
         "Symbol / Exchange:   " + sym_str; ..
         "Retrieval Time:      " + time_str; ..
         "Rows:                " + string(dq.rows); ..
+        "Dropped on load:     " + string(dq.dropped) + " of " + string(dq.raw_rows) + " rows (" + string(dq.bad_dates) + " with a bad date)"; ..
         "Date range:          " + dq.date_first + " -> " + dq.date_last; ..
         "Missing values:      " + fmt_num(dq.missing_remaining, 0) + " (" + string(dq.missing_dropped) + " rows dropped on load)"; ..
         "Duplicate dates:     " + string(dq.duplicates) + " (rejected on load)"; ..
