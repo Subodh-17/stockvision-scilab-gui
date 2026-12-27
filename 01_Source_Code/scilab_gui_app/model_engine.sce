@@ -467,6 +467,22 @@ function dq = data_quality_summary(data, split_ratio)
 endfunction
 
 
+function data = mark_user_csv(data)
+    // Source details for a CSV the user loaded. The file states no symbol,
+    // exchange or currency, so none is claimed. The file name is left out
+    // because these details go to Google when the optional AI mode is on.
+    data.provider = "File you loaded";
+    data.symbol = "Your CSV";
+    data.exchange = "unknown exchange";
+    data.currency = "unknown currency";
+    data.timezone = "unknown time zone";
+    data.data_freshness = "As supplied in the file";
+    data.retrieval_time = "N/A (Local file)";
+    data.attribution = "Your own file, not checked against a market source";
+    data.source_mode = "USER_CSV";
+endfunction
+
+
 // ---------------------------------------------------------------------------
 // 2. Shared metrics
 // ---------------------------------------------------------------------------
@@ -2412,6 +2428,8 @@ function lines = format_analytical_interpretation(cmp, selected_res, dq, bt)
             data_note = "   - Market data supplied by " + dq.provider + ". Research only, NOT financial advice.";
         elseif dq.source_mode == "MOCK_MARKET" then
             data_note = "   - Offline mock market fixture for validation. NOT financial advice.";
+        elseif dq.source_mode == "USER_CSV" then
+            data_note = "   - Prices come from your own file, not checked against a market source. NOT financial advice.";
         end
     end
     lines = [lines; "   - Assumes stationarity, and fills at the daily close with a fixed cost and slippage."; ..
@@ -2648,6 +2666,8 @@ function lines = build_report_lines(rep)
     lines = append_line(lines, "Educational/research tool, not financial advice.");
     if typeof(rep.dq) == "st" & isfield(rep.dq, "source_mode") & rep.dq.source_mode == "LIVE_MARKET" then
         lines = append_line(lines, "Market feed: " + safe_str(rep.dq.provider) + ". Historical results do not predict future returns.");
+    elseif typeof(rep.dq) == "st" & isfield(rep.dq, "source_mode") & rep.dq.source_mode == "USER_CSV" then
+        lines = append_line(lines, "Prices come from your own file, not checked against a market source. Historical results do not predict future returns.");
     else
         lines = append_line(lines, "Bundled datasets are synthetic. Historical results do not predict future returns.");
     end
