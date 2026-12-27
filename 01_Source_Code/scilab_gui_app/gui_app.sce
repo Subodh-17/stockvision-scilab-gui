@@ -48,7 +48,8 @@ app_state.dataset_labels = ["Tech Growth Stock (synthetic)", ..
                             "Mock Market: US AAPL (Offline)", ..
                             "Mock Market: India INFY (Offline)"];
 app_state.dataset_idx = 1;
-app_state.custom_path = "";
+app_state.custom_path = "";   // the user's CSV while it is the selected entry
+app_state.custom_file = "";   // the user's CSV, kept so it can be selected again
 app_state.symbol = "AAPL";
 app_state.exchange = "NASDAQ";
 app_state.data = [];
@@ -713,6 +714,7 @@ function ok = load_current_dataset()
 
     // If path is empty (live market options 4, 5, 6), wait for Fetch button
     if path == "" then
+        app_state.data = []; app_state.dq = [];
         set_status("Live market feed selected. Enter ticker symbol and click Fetch Live.", "info");
         return;
     end
@@ -720,6 +722,7 @@ function ok = load_current_dataset()
     set_status("Loading dataset...");
     try
         d = load_dataset(path);
+        if app_state.custom_path <> "" then d = mark_user_csv(d); end
     catch
         msg = strcat(lasterror(), " ");
         app_state.data = []; app_state.dq = [];
@@ -767,6 +770,9 @@ function on_dataset_changed()
     global gui app_state
     app_state.dataset_idx = get(gui.dataset_popup, "value");
     app_state.custom_path = "";
+    if app_state.dataset_idx > size(app_state.dataset_labels, 2) then
+        app_state.custom_path = app_state.custom_file;
+    end
     if app_state.dataset_idx == 4 then
         set(gui.ed_symbol, "string", "AAPL");
         app_state.symbol = "AAPL"; app_state.exchange = "NASDAQ";
@@ -876,7 +882,7 @@ function on_fetch_market_data()
         if has(app_state.data) then
             active_lines = [
                 "Active Dataset Preserved:";
-                "  Currently active: " + app_state.dataset_labels(app_state.dataset_idx);
+                "  Currently active: " + dataset_label();
                 "  You can continue offline analysis with the loaded dataset.";
                 "  (Click Run Analysis or Compare Models without an API key)."
             ];
@@ -1352,6 +1358,7 @@ function use_custom_csv(path)
     // Selects a custom CSV as the active dataset and clears stale results.
     global gui app_state
     app_state.custom_path = path;
+    app_state.custom_file = path;
     app_state.dataset_idx = size(app_state.dataset_labels, 2) + 1;
     names = [app_state.dataset_labels, "Custom: " + basename(path)];
     set(gui.dataset_popup, "string", strcat(names, "|"));

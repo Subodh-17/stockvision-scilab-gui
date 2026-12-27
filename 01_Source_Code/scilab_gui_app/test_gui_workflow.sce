@@ -111,6 +111,43 @@ bad = TMPDIR + "/bad.csv"; mputl(["Date,Open,High,Low,Close,Vol"; "2024-01-01,1,
 app_state.custom_path = bad; app_state.dataset_idx = 4;
 ok = load_current_dataset();
 ck(~ok & ~has(app_state.data), "bad CSV: load fails cleanly with an error, no crash");
+// The user's own CSV is the data in use whenever it is the selected entry
+own = TMPDIR + "/own_prices.csv";
+own_rows = mgetl(app_state.dataset_files(3)); mputl(own_rows(1:121), own);
+use_custom_csv(own);
+own_close = app_state.data.close;
+ck(size(own_close, "*") == 120, "own CSV: loads its 120 rows");
+own_i = get(gui.dataset_popup, "value");
+match_ok = %t;
+for k = [2, own_i, 1, own_i, 3, own_i, 4, own_i, 5, own_i, 6, own_i, 7, own_i, 8, own_i]
+    set(gui.dataset_popup, "value", k); on_dataset_changed();
+    if k == own_i then
+        good = has(app_state.data) && isequal(app_state.data.close, own_close);
+        good = good & dataset_label() == "Custom: " + own;
+    elseif k >= 4 & k <= 6 then
+        good = ~has(app_state.data);
+    elseif k >= 7 then
+        good = has(app_state.data) && app_state.data.n == 65;
+        good = good & strindex(dataset_label(), "MOCK") == 1;
+    else
+        d_k = load_dataset(app_state.dataset_files(k));
+        good = has(app_state.data) && isequal(app_state.data.close, d_k.close);
+        good = good & dataset_label() == app_state.dataset_labels(k);
+    end
+    if ~good then match_ok = %f; mprintf("  choice %d: loaded data does not match its name\n", k); end
+end
+ck(match_ok, "own CSV: loaded rows match the shown name for all 9 choices, going back to the own CSV each time");
+on_run_analysis(); on_compare(); on_run_backtest();
+own_out = TMPDIR + "/sv_own/"; mkdir(own_out);
+export_to(own_out + "own.txt");
+own_txt = strcat(mgetl(own_out + "own.txt"), " ");
+ck(strindex(own_txt, "Your CSV") <> [] & strindex(own_txt, "unknown currency") <> [] & strindex(own_txt, "USD") == [] & ..
+   strindex(convstr(own_txt, "l"), "synth") == [], "own CSV: export names the user file and claims no synthetic source or USD");
+own_snap = ee_build_snapshot(app_state.data, app_state.analysis, app_state.naive, app_state.cmp, [], app_state.bt, struct("buy", 0.5, "sell", -0.5));
+own_prompt = strcat(ee_build_grounding_prompt(own_snap), " ");
+ck(strindex(own_prompt, "Your CSV") <> [] & strindex(own_prompt, "USD") == [] & strindex(convstr(own_prompt, "l"), "synth") == [] & ..
+   strindex(own_prompt, "own_prices") == [], "own CSV: Gemini prompt says Your CSV, not synthetic or USD, and leaves out the file name");
+ck(strindex(gui.ax_main.y_label.text, "unknown currency") <> [], "own CSV: price axis does not claim USD");
 // Market Data GUI Integration Verification
 ck(isfield(gui, "ed_symbol") & isfield(gui, "btn_fetch"), "market data GUI: symbol edit box and Fetch button exist");
 set(gui.dataset_popup, "value", 7); on_dataset_changed();
@@ -144,6 +181,14 @@ on_fetch_market_data();
 ck(strindex(get(gui.status, "string"), "Twelve Data API key required") <> [], "market data GUI: missing API key reports clear status-bar error without modal crash");
 ck(app_state.data.n == prev_data_n, "market data GUI: missing key fetch preserves existing dataset intact");
 ck(strindex(app_state.info_dq(1), "MARKET DATA CONFIGURATION REQUIRED") <> [], "market data GUI: missing key displays setup instructions in Info panel");
+use_custom_csv(own);
+fetch_ok = %t;
+try
+    on_fetch_market_data();
+catch
+    fetch_ok = %f;
+end
+ck(fetch_ok & strindex(strcat(app_state.info_dq, " "), "own_prices.csv") <> [], "market data GUI: missing key with the own CSV loaded names that file, no crash");
 clear mda_load_config;
 global APP_DIR;
 exec(APP_DIR + "market_data_adapter.sce", -1);
