@@ -153,7 +153,11 @@ snap_u2_good = snap_tech;
 snap_u2_good.theil_u2_vs_naive = 0.75;
 lines_good = ee_generate_offline_explanation(snap_u2_good);
 text_good = strcat(lines_good, " ");
-assert_true(strindex(text_good, "predictive skill") <> [] | strindex(text_good, "reduction") <> [], "U2 < 1.0 correctly explained as genuine predictive skill");
+assert_true(strindex(text_good, "predictive skill") == [] & strindex(text_good, "25.0% lower RMSE") <> [] & strindex(text_good, "by chance") <> [], "U2 < 1.0 is reported without calling it skill");
+snap_u2_good.wf_vs_naive = 1.1;
+assert_true(strindex(strcat(ee_generate_offline_explanation(snap_u2_good), " "), "did not confirm it") <> [], "U2 < 1.0 that fails walk-forward is called chance");
+snap_u2_good.wf_vs_naive = 0.9;
+assert_true(strindex(strcat(ee_generate_offline_explanation(snap_u2_good), " "), "may still be chance") <> [], "U2 < 1.0 that passes walk-forward still says it may be chance");
 
 // Test U2 > 1.0 (Underperformance / Random walk)
 snap_u2_bad = snap_tech;
