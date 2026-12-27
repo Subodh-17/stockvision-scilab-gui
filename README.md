@@ -3,7 +3,8 @@
 A desktop app for Scilab that forecasts the next closing price of a stock with four simple models, and shows whether they beat the
 simplest guess of all: *tomorrow equals today*.
 
-On all three bundled datasets they do not. The app says so, and then shows **NO SIGNAL** instead of BUY or SELL.
+On all three bundled datasets they do not. The app says so, and then shows **NO SIGNAL** instead of BUY or SELL. A signal needs a model that beats that guess
+both on the test days and in walk-forward validation.
 
 ![StockVision main window](05_GUI_Screenshots/09_Final_Dashboard.png)
 

@@ -129,7 +129,6 @@ function cfg = mda_default_config()
     cfg.cache_enabled = %t;
     cfg.cache_ttl_hours = 4.0;
     cfg.default_outputsize = 120;
-    cfg.supported_exchanges = ["NASDAQ", "NYSE", "NSE", "BSE"];
     cfg.attribution = "Data provided by Twelve Data (twelvedata.com)";
     cfg.base_url = "https://api.twelvedata.com";
     cfg.allow_loopback_base_url = %f;
@@ -364,7 +363,7 @@ function cfg = mda_load_config(custom_path)
 
                 if isfield(parsed, "cache_enabled") & typeof(parsed.cache_enabled) == "boolean" then cfg.cache_enabled = parsed.cache_enabled; end
                 if isfield(parsed, "cache_ttl_hours") & typeof(parsed.cache_ttl_hours) == "constant" & ~isempty(parsed.cache_ttl_hours) then cfg.cache_ttl_hours = parsed.cache_ttl_hours; end
-                if isfield(parsed, "default_outputsize") & typeof(parsed.default_outputsize) == "constant" & ~isempty(parsed.default_outputsize) then cfg.default_outputsize = parsed.default_outputsize; end
+                if isfield(parsed, "default_outputsize") & typeof(parsed.default_outputsize) == "constant" & ~isempty(parsed.default_outputsize) then cfg.default_outputsize = min(max(round(parsed.default_outputsize(1)), 1), 5000); end
                 if isfield(parsed, "attribution") & typeof(parsed.attribution) == "string" then cfg.attribution = parsed.attribution; end
                 if isfield(parsed, "base_url") & typeof(parsed.base_url) == "string" & stripblanks(parsed.base_url) <> "" then cfg.base_url = stripblanks(parsed.base_url); end
                 cfg.config_source = config_path;

@@ -107,7 +107,6 @@ function cfg = ee_default_config()
     cfg.timeout_seconds = 15;
     cfg.temperature = 0.2;
     cfg.max_output_tokens = 1000;
-    cfg.fallback_to_offline = %t;
     cfg.attribution = "Natural language explanation powered by Google Gemini API";
     cfg.base_url = "https://generativelanguage.googleapis.com/v1beta/models";
     cfg.allow_loopback_base_url = %f;
@@ -157,7 +156,6 @@ function cfg = ee_load_config(custom_path)
             if isfield(parsed, "timeout_seconds") then cfg.timeout_seconds = parsed.timeout_seconds; end
             if isfield(parsed, "temperature") then cfg.temperature = parsed.temperature; end
             if isfield(parsed, "max_output_tokens") then cfg.max_output_tokens = parsed.max_output_tokens; end
-            if isfield(parsed, "fallback_to_offline") then cfg.fallback_to_offline = parsed.fallback_to_offline; end
             if isfield(parsed, "attribution") then cfg.attribution = parsed.attribution; end
             if isfield(parsed, "base_url") then cfg.base_url = parsed.base_url; end
         catch
@@ -401,7 +399,9 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
         snap.sell_threshold = sell_thr;
         u2 = %nan;
         if isfield(analysis_res, "metrics") && isfield(analysis_res.metrics, "theil_u2") then u2 = analysis_res.metrics.theil_u2; end
-        sig = generate_signal(snap.last_close, analysis_res.next_price, buy_thr, sell_thr, u2);
+        wf_ratio = %nan;
+        if isfield(analysis_res, "wf_vs_naive") then wf_ratio = analysis_res.wf_vs_naive; end
+        sig = generate_signal(snap.last_close, analysis_res.next_price, buy_thr, sell_thr, u2, wf_ratio);
         snap.active_signal = sig.action;
 
         // Prediction intervals
@@ -484,6 +484,7 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
     // 4. Multi-Model Comparison & Disagreement
     snap.has_comparison = (typeof(cmp_res) == "st" && isfield(cmp_res, "results") && size(cmp_res.results) > 0);
     snap.wf_vs_naive = %nan;   // walk-forward error of the active model over the naive one
+    if typeof(analysis_res) == "st" && isfield(analysis_res, "wf_vs_naive") then snap.wf_vs_naive = analysis_res.wf_vs_naive; end
     if snap.has_comparison then
         snap.n_models = size(cmp_res.labels, 1);
         snap.model_labels = cmp_res.labels;
@@ -517,7 +518,9 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
                 end
             end
             if snap.has_data & snap.last_close > 0 then
-                sig = generate_signal(snap.last_close, r_item.next_price, snap.buy_threshold, snap.sell_threshold, u2_vec(i));
+                wf_ratio = %nan;
+                if isfield(r_item, "wf_vs_naive") then wf_ratio = r_item.wf_vs_naive; end
+                sig = generate_signal(snap.last_close, r_item.next_price, snap.buy_threshold, snap.sell_threshold, u2_vec(i), wf_ratio);
                 sigs(i) = sig.action;
             end
         end
@@ -723,7 +726,7 @@ function lines = ee_generate_offline_explanation(snap)
     // -----------------------------------------------------------------------
     sig_detail = " (Thresholds: BUY >= +" + ee_fmt_num(snap.buy_threshold, 2) + "%, SELL <= " + ee_fmt_num(snap.sell_threshold, 2) + "%)";
     if snap.active_signal == "NO SIGNAL" then
-        sig_detail = " (suppressed: model did not beat the naive guess, or skill vs naive is unavailable)";
+        sig_detail = " (suppressed: model did not beat the naive guess in both the test and walk-forward validation, or that is unavailable)";
     end
     lines = [lines; ..
         "--- 1. EXECUTIVE FORECAST SUMMARY ---"; ..
@@ -765,7 +768,7 @@ function lines = ee_generate_offline_explanation(snap)
             "  Interpretation:   Model projects downward price adjustment of " + ee_fmt_pct(snap.active_pct_change, 2) + "."];
         if snap.active_signal == "NO SIGNAL" then
             lines = [lines; ..
-                "                    Signal is suppressed because the model did not beat the naive baseline."];
+                "                    Signal is suppressed because the model was not shown to beat the naive baseline."];
         else
             lines = [lines; ..
                 "                    Confidence is bounded by the " + band_noun + " width."];
@@ -963,7 +966,7 @@ function lines = ee_generate_offline_explanation(snap)
     // -----------------------------------------------------------------------
     lines = [lines; ..
         "--- 7. SUGGESTED ANALYTICAL ACTIONS ---"; ..
-        "  - If Theil U2 >= 1.0: Signals are suppressed (NO SIGNAL). Compare models against"; ..
+        "  - If the model does not beat the naive guess in the test and in walk-forward: NO SIGNAL. Compare models against"; ..
         "    the naive baseline across walk-forward folds before relying on point forecasts."; ..
         "  - If Disagreement Spread > 2%: Run 5-fold Walk-Forward Validation to observe which"; ..
         "    model exhibited the lowest variance across changing market regimes."; ..

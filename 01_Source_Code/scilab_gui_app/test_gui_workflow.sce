@@ -117,6 +117,8 @@ use_custom_csv(part_bad);
 ck(strindex(get(gui.status, "string"), "Dropped 1 of 120 rows") <> [], "own CSV: the status bar keeps the dropped-row count after loading");
 // The explanation follows edited thresholds
 on_run_analysis();
+ck(app_state.signal.action == "NO SIGNAL" | (app_state.analysis.metrics.theil_u2 < 1 & app_state.analysis.wf_vs_naive < 1), "Run Analysis: a signal needs both the test and walk-forward");
+app_state.analysis.metrics.theil_u2 = 0.9; app_state.analysis.wf_vs_naive = 0.9;   // only a model that passed shows its thresholds
 set(gui.ed_buy, "string", "90"); set(gui.ed_sell, "string", "-90"); on_strategy_changed();
 ck(strindex(strcat(app_state.info_ai, " "), app_state.signal.action) <> [] & strindex(strcat(app_state.info_ai, " "), "90.00%") <> [], "strategy change: the explanation is rebuilt with the new thresholds");
 set(gui.ed_buy, "string", "0.5"); set(gui.ed_sell, "string", "-0.5"); on_strategy_changed();

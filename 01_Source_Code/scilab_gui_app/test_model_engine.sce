@@ -451,6 +451,9 @@ sg = generate_signal(100, 97, 0.5, -0.5, 0.9); check(sg.action == "SELL", "signa
 sg = generate_signal(100, 97, 0.5, -0.5); check(sg.action == "SELL", "signal: without a skill value the thresholds decide");
 sg = generate_signal(100, 103, 0.5, -0.5, %nan); check(sg.action == "NO SIGNAL", "signal: explicit NaN skill fails closed -> NO SIGNAL");
 sg = generate_signal(100, 103, 0.5, -0.5, %inf); check(sg.action == "NO SIGNAL", "signal: Inf skill -> NO SIGNAL");
+sg = generate_signal(100, 103, 0.5, -0.5, 0.9, 0.95); check(sg.action == "BUY", "signal: better in the test and in walk-forward -> BUY");
+sg = generate_signal(100, 103, 0.5, -0.5, 0.9, 1.05); check(sg.action == "NO SIGNAL", "signal: walk-forward does not confirm the test -> NO SIGNAL");
+sg = generate_signal(100, 103, 0.5, -0.5, 0.9, %nan); check(sg.action == "NO SIGNAL", "signal: no walk-forward check possible -> NO SIGNAL");
 sg = generate_signal(100, 103, 0.5, -0.5, 0); check(sg.action == "BUY", "signal: zero error (perfect) skill -> BUY");
 m_flat_bad = compute_metrics(ones(6, 1) * 100, ones(6, 1) * 105, ones(6, 1) * 100);
 check(isinf(m_flat_bad.theil_u2) & m_flat_bad.theil_u2 > 0, "Theil U2: worse than zero-error naive on flat series -> +Inf");
