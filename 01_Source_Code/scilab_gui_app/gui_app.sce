@@ -163,9 +163,9 @@ function out = to_html_lines(lines)
             col = "#057a28"; is_bold = %t;
         elseif strindex(raw, "ANOMALY") <> [] | strindex(raw, "WARNING") <> [] then
             col = "#b45309"; is_bold = %t;
-        elseif length(raw) > 3 & (part(raw, 1:3) == "---" | part(raw, 1:3) == "===") then
-            col = "#94a3b8";
-        elseif strindex(raw, "===") <> [] then
+        elseif length(raw) > 3 & strsubst(strsubst(raw, "-", ""), "=", "") == "" then
+            col = "#94a3b8";   // a divider without words
+        elseif strindex(raw, "===") <> [] | part(raw, 1:3) == "---" then
             col = "#1e3a8a"; is_bold = %t;
         end
         if col <> "" then
@@ -918,7 +918,7 @@ function on_fetch_market_data()
 
     set_status("Fetching market data for [" + sym + "] (" + exch + ") from Twelve Data...");
     try
-        d = mda_fetch_market_data(sym, exch, 120, %f, cfg);
+        d = mda_fetch_market_data(sym, exch, cfg.default_outputsize, %f, cfg);
     catch
         err_msg = mda_sanitize_error(lasterror(), cfg.api_key);
         set_status("Fetch failed: " + err_msg, "error");
@@ -1051,7 +1051,7 @@ endfunction
 function sig = make_signal(r, p)
     global app_state
     cur = app_state.data.close($);
-    sig = generate_signal(cur, r.next_price, p.buy, p.sell, r.metrics.theil_u2);
+    sig = generate_signal(cur, r.next_price, p.buy, p.sell, r.metrics.theil_u2, r.wf_vs_naive);
     sig.current_price = cur; sig.buy_thr = p.buy; sig.sell_thr = p.sell;
 endfunction
 
@@ -1075,6 +1075,7 @@ function on_run_analysis()
     try
         set_status("Training " + model_display_name(app_state.model_type) + "...");
         r = run_model(app_state.data, app_state.model_type, split_cal, lb, ES_ALPHA, ES_BETA);
+        r.wf_vs_naive = walk_forward_ratio(app_state.data, app_state.model_type, nf, lb, ES_ALPHA, ES_BETA);
         set_status("Evaluating naive baseline on the same test window...");
         nv = run_model(app_state.data, "NAIVE", split_cal, lb, ES_ALPHA, ES_BETA);
     catch
@@ -1138,7 +1139,7 @@ function on_compare()
     if ~has(app_state.data) then set_status("Load a dataset first.", "error"); return; end
     try
         ensure_comparison();
-        if ~has(app_state.analysis) then adopt_selected_model_from_comparison(); end
+        adopt_selected_model_from_comparison();   // the signal follows the walk-forward result shown
     catch
         err = lasterror();
         app_state.cmp = []; app_state.ai_explanation = [];
@@ -1161,7 +1162,7 @@ function on_walk_forward()
     if ~has(app_state.data) then set_status("Load a dataset first.", "error"); return; end
     try
         ensure_comparison();
-        if ~has(app_state.analysis) then adopt_selected_model_from_comparison(); end
+        adopt_selected_model_from_comparison();   // the signal follows the walk-forward result shown
     catch
         err = lasterror();
         app_state.cmp = []; app_state.ai_explanation = [];

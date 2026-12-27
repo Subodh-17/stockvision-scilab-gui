@@ -1546,6 +1546,7 @@ function cmp = compare_models(data, split_ratio, ar_lookback, es_alpha, es_beta,
         M(i, 6:8) = [wf.mean_rmse(i), wf.mean_mae(i), wf.mean_dir(i)];
     end
 
+    for i = 1:n_models, results(i).wf_vs_naive = wf_over_naive(wf, i); end
     cmp = struct();
     cmp.keys = keys; cmp.labels = labels; cmp.results = results; cmp.wf = wf;
     cmp.M = M; cmp.split_cal = split_cal; cmp.split_ratio = split_ratio;
@@ -1558,6 +1559,25 @@ endfunction
 // ---------------------------------------------------------------------------
 // 5. Walk-forward validation
 // ---------------------------------------------------------------------------
+function ratio = wf_over_naive(wf, i)
+    // NaN when prices never moved: the naive guess then has no error to beat.
+    ratio = %nan;
+    if wf.mean_rmse(1) > 1e-12 then ratio = wf.mean_rmse(i) / wf.mean_rmse(1); end
+endfunction
+
+
+function ratio = walk_forward_ratio(data, model_key, n_req, ar_lookback, es_alpha, es_beta)
+    // Walk-forward error of one model over the naive guess; NaN when the data is too short to check.
+    ratio = %nan;
+    try
+        wf = walk_forward_all(data, n_req, ar_lookback, es_alpha, es_beta, %t);
+        ratio = wf_over_naive(wf, find(wf.keys == model_key));
+    catch
+        lasterror();   // read and clear: a short dataset is a normal case, and NaN gives NO SIGNAL
+    end
+endfunction
+
+
 function wf = walk_forward_all(data, n_req, ar_lookback, es_alpha, es_beta, include_ridge, ridge_lambda)
     // Expanding-window validation for models on the same folds.
     // Fold f trains on rows 1..train_end(f) and tests on the next fold_size rows.
@@ -1781,15 +1801,19 @@ endfunction
 // ---------------------------------------------------------------------------
 // 6. Signals and backtest
 // ---------------------------------------------------------------------------
-function signal = generate_signal(current_price, predicted_price, buy_threshold, sell_threshold, theil_u2)
+function signal = generate_signal(current_price, predicted_price, buy_threshold, sell_threshold, theil_u2, wf_vs_naive)
     // BUY / SELL / HOLD from the predicted % change. SELL means "exit a long
     // position": the app never shorts. Optional theil_u2 = the model's test RMSE
     // over the naive one: when supplied, non-finite/NaN or >= 1 suppresses the
-    // signal (fail-closed when skill vs naive is not proven < 1).
+    // signal (fail-closed when skill vs naive is not proven < 1). Optional wf_vs_naive
+    // = the same ratio in walk-forward validation, with the same rule. On 1,200
+    // random walks of 120 days the first check alone gave a BUY or SELL on 16%, both on 1.4%.
     has_u2 = (argn(2) >= 5);
     if ~has_u2 then theil_u2 = %nan; end
+    has_wf = (argn(2) >= 6);
+    if ~has_wf then wf_vs_naive = %nan; end
     pct_change = (predicted_price - current_price) / current_price * 100;
-    if has_u2 & (isnan(theil_u2) | theil_u2 >= 1) then
+    if (has_u2 & (isnan(theil_u2) | theil_u2 >= 1)) | (has_wf & (isnan(wf_vs_naive) | wf_vs_naive >= 1)) then
         action = "NO SIGNAL";
     elseif pct_change >= buy_threshold then
         action = "BUY";
@@ -2120,7 +2144,7 @@ function lines = format_model_results(r, naive_r, sig, validated)
     theil_str = "n/a";
     if isfield(m, "theil_u2") then theil_str = fmt_num(m.theil_u2, 4) + "  (vs naive; 1 = same, lower is better)"; end
     sig_note = "  (BUY >= " + fmt_num(sig.buy_thr, 2) + "%, SELL <= " + fmt_num(sig.sell_thr, 2) + "%)";
-    if sig.action == "NO SIGNAL" then sig_note = "  (no better than the naive guess)"; end
+    if sig.action == "NO SIGNAL" then sig_note = "  (not shown to beat the naive guess in both the test and walk-forward)"; end
     lines = [lines; ..
         "Range check:      " + interval_check_text(r); ..
         "Current close:    " + fmt_num(sig.current_price, 2) + "  (" + fmt_signed_pct(sig.pct_change, 2) + " predicted)"; ..
@@ -2881,7 +2905,7 @@ function rep = build_report_struct(label, data, cfg, model_key, with_backtest)
         error("build_report_struct: unknown model key [" + string(model_key) + "].");
     end
     r = cmp.results(k_idx(1));
-    sig = generate_signal(data.close($), r.next_price, cfg.buy, cfg.sell, r.metrics.theil_u2);
+    sig = generate_signal(data.close($), r.next_price, cfg.buy, cfg.sell, r.metrics.theil_u2, r.wf_vs_naive);
     sig.current_price = data.close($); sig.buy_thr = cfg.buy; sig.sell_thr = cfg.sell;
     bt = [];
     if with_backtest then
