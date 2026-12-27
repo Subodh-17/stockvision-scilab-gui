@@ -2,6 +2,13 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Your own CSV:** choosing it again after another dataset now loads your file. Before, the other dataset stayed in use under your file's name, and an analysis or export showed the wrong prices.
+- **Your own CSV:** the screen, the exports and the Gemini prompt now say "Your CSV" with an unknown exchange and currency. Before, they called your file a synthetic benchmark in USD. The file name is not sent to Gemini.
+- Clicking Fetch Live without a key while your own CSV is loaded shows the setup steps instead of an error.
+
 ## [3.1.0] - 2026-12-26
 
 Replaces 3.0.0, whose backtest results are wrong. Run your backtests again with this version.
