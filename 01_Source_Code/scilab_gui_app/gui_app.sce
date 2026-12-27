@@ -734,9 +734,15 @@ function ok = load_current_dataset()
     app_state.data = d;
     app_state.dq = data_quality_summary(d, app_state.split_ratio);
     ok = %t;
-    if size(d.warnings, 1) > 0 then
-        set_status("Loaded with warnings: " + strcat(d.warnings, " "), "info");
-    end
+endfunction
+
+
+function set_loaded_status(why)
+    // What the loader changed in the file stays in the message instead of being overwritten.
+    global app_state
+    w = app_state.data.warnings;
+    if size(w, 1) > 0 then why = why + " Loaded with warnings: " + strcat(w, " "); end
+    set_status(why, "info");
 endfunction
 
 
@@ -800,7 +806,7 @@ function on_dataset_changed()
     end
 
     if load_current_dataset() then
-        invalidate("all", "Dataset changed -- previous results cleared. Click Run Analysis.");
+        invalidate("all"); set_loaded_status("Dataset changed -- previous results cleared. Click Run Analysis.");
     else
         invalidate("all");
     end
@@ -1036,6 +1042,7 @@ function on_strategy_changed()
     if has(app_state.bt) then
         invalidate("bt", "Strategy settings changed -- backtest cleared. Click Run Backtest.");
     else
+        refresh_ai_insights();   // the explanation quotes the signal, so it follows the new thresholds
         set_status("Strategy settings updated.", "info");
     end
 endfunction
@@ -1244,6 +1251,8 @@ function on_explain()
             set_status("Forecast explanation generated via Google Gemini AI Assistant.", "ok");
         elseif used_mode == "FALLBACK_TO_OFFLINE" then
             set_status("The AI service did not answer. Showing the offline explanation.", "info");
+        elseif app_state.ai_mode == "ai" then
+            set_status("Gemini is not set up, so this is the offline explanation. Set GEMINI_API_KEY to use it.", "info");
         else
             set_status("Offline explanation ready.", "ok");
         end
@@ -1364,7 +1373,7 @@ function use_custom_csv(path)
     set(gui.dataset_popup, "string", strcat(names, "|"));
     set(gui.dataset_popup, "value", app_state.dataset_idx);
     if load_current_dataset() then
-        invalidate("all", "Custom dataset loaded. Click Run Analysis.");
+        invalidate("all"); set_loaded_status("Custom dataset loaded. Click Run Analysis.");
     else
         invalidate("all");
     end

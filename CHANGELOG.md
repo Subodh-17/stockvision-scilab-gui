@@ -2,6 +2,15 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
+## [3.1.2] - 2026-12-27
+
+### Fixed
+- The explanation no longer calls a low test error "genuine predictive skill". It says the result can be chance, and whether walk-forward validation confirmed it. In our check, some model did as well on 26% of 800 random price series. The BUY and SELL rule is unchanged.
+- **Your own CSV:** the message about dropped rows stays on screen after loading, and Data Quality counts dropped rows and bad dates.
+- **Your own CSV:** numbers in quotes with separators, such as `"1,23,456.50"`, are read. Before, those rows were dropped.
+- Changing the BUY or SELL threshold updates the explanation too. Before, an exported report could show two different signals.
+- Choosing Gemini without a key says that Gemini is not set up.
+
 ## [3.1.1] - 2026-12-27
 
 Replaces 3.1.0 for anyone who loads their own CSV. If you picked your CSV again after another dataset, run that analysis again: it may have used the other dataset's prices.
