@@ -16,6 +16,20 @@
 //   * forecast for day t uses data up to day t-1 only.
 // ============================================================================
 
+// Load shared pure helpers when model_engine.sce is executed directly
+if ~exists("sv_fmt_num") then
+    try
+        _me_dir = get_absolute_file_path("model_engine.sce");
+        if typeof(_me_dir) == "string" & _me_dir <> "" & isfile(_me_dir + "shared_utils.sce") then
+            exec(_me_dir + "shared_utils.sce", -1);
+        elseif isfile(pwd() + filesep() + "shared_utils.sce") then
+            exec(pwd() + filesep() + "shared_utils.sce", -1);
+        end
+    catch
+    end
+    clear _me_dir;
+end
+
 
 // ---------------------------------------------------------------------------
 // 1. CSV parsing and validation
@@ -1596,7 +1610,10 @@ function ratio = walk_forward_ratio(data, model_key, n_req, ar_lookback, es_alph
            strindex(err_l, "too few") <> [] | ..
            strindex(err_l, "not enough") <> [] | ..
            strindex(err_l, "insufficient") <> [] | ..
-           strindex(err_l, "df=") <> [] then
+           strindex(err_l, "requires at least") <> [] | ..
+           strindex(err_l, "need at least") <> [] | ..
+           strindex(err_l, "needs >= ") <> [] | ..
+           strindex(err_l, "test window has only") <> [] then
             return;   // expected short-dataset / AR df case: NaN gives NO SIGNAL
         end
         error("walk_forward_ratio(" + model_key + ") failed: " + err);
@@ -2081,28 +2098,17 @@ endfunction
 // ---------------------------------------------------------------------------
 function s = fmt_num(v, nd)
     // Fixed-decimal number, or "n/a" for empty/NaN.
-    if size(v, "*") == 0 then
-        s = "n/a";
-    elseif isnan(v) then
-        s = "n/a";
-    else
-        s = msprintf("%." + string(nd) + "f", v);
-    end
+    s = sv_fmt_num(v, nd, %f);
 endfunction
 
 
 function s = fmt_pct(v, nd)
-    s = fmt_num(v, nd);
-    if s <> "n/a" then s = s + "%"; end
+    s = sv_fmt_pct(v, nd);
 endfunction
 
 
 function s = fmt_signed_pct(v, nd)
-    s = fmt_num(v, nd);
-    if s <> "n/a" then
-        if v >= 0 then s = "+" + s; end
-        s = s + "%";
-    end
+    s = sv_fmt_signed_pct(v, nd);
 endfunction
 
 
@@ -2641,14 +2647,23 @@ endfunction
 
 function s = safe_str(v)
     // Any value -> one-line string (multi-element input is joined with "; ").
+    // Numeric NaN renders as "n/a" instead of literal "Nan" for clean CSV exports.
     if type(v) == 10 & size(v, "*") <= 1 then
         if size(v, "*") == 0 then s = ""; else s = v; end
     elseif size(v, "*") == 0 then
         s = "n/a";
     elseif size(v, "*") == 1 then
-        s = string(v);
+        if type(v) == 1 & isnan(v) then
+            s = "n/a";
+        else
+            s = string(v);
+        end
     else
         parts = string(v);
+        if type(v) == 1 then
+            nan_mask = isnan(v);
+            if or(nan_mask) then parts(nan_mask) = "n/a"; end
+        end
         s = parts(1);
         for k = 2:size(parts, "*")
             s = s + "; " + parts(k);
