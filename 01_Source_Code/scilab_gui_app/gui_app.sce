@@ -91,11 +91,12 @@ endfunction
 
 
 function set_status(msg, level)
-    // level: "info" (charcoal slate), "ok" (forest green), "error" (crimson).
+    // level: "info" (charcoal slate), "ok" (forest green), "warn" (amber), "error" (crimson).
     global gui
     if argn(2) < 2 then level = "info"; end
     select level
     case "ok" then col = [0.04 0.48 0.16];
+    case "warn" then col = [0.71 0.33 0.04];
     case "error" then col = [0.80 0.10 0.10];
     else col = [0.10 0.16 0.26];
     end
@@ -1114,12 +1115,16 @@ function ensure_comparison()
 endfunction
 
 
-function adopt_selected_model_from_comparison()
+function warn_msg = adopt_selected_model_from_comparison()
     // When Compare runs first, the chart/results panels still show the selected model.
     // Strategy thresholds only format the display signal here and must not block Compare/WF (F-10).
     global app_state
+    warn_msg = "";
     [ok, p, msg] = read_params();
-    if ~ok then p = struct("buy", 0.5, "sell", -0.5); end
+    if ~ok then
+        p = struct("buy", 0.5, "sell", -0.5);
+        warn_msg = "Warning: " + msg + " Using fallback display thresholds (buy=0.5, sell=-0.5).";
+    end
     kmap = app_state.cmp.keys(2:$);
     matches = find(kmap == app_state.model_type);
     if isempty(matches) then
@@ -1139,7 +1144,7 @@ function on_compare()
     if ~has(app_state.data) then set_status("Load a dataset first.", "error"); return; end
     try
         ensure_comparison();
-        adopt_selected_model_from_comparison();   // the signal follows the walk-forward result shown
+        adopt_warn = adopt_selected_model_from_comparison();   // the signal follows the walk-forward result shown
     catch
         err = lasterror();
         app_state.cmp = []; app_state.ai_explanation = [];
@@ -1153,7 +1158,11 @@ function on_compare()
     rk = app_state.cmp.rank;
     msg = "Comparison complete. Best StockVision model: " + app_state.cmp.labels(rk.best_idx);
     if rk.naive_rank_pos == 1 then msg = msg + " (naive baseline ranks first overall)"; end
-    set_status(msg + ".", "ok");
+    if adopt_warn <> "" then
+        set_status(msg + ". " + adopt_warn, "warn");
+    else
+        set_status(msg + ".", "ok");
+    end
 endfunction
 
 
@@ -1162,7 +1171,7 @@ function on_walk_forward()
     if ~has(app_state.data) then set_status("Load a dataset first.", "error"); return; end
     try
         ensure_comparison();
-        adopt_selected_model_from_comparison();   // the signal follows the walk-forward result shown
+        adopt_warn = adopt_selected_model_from_comparison();   // the signal follows the walk-forward result shown
     catch
         err = lasterror();
         app_state.cmp = []; app_state.ai_explanation = [];
@@ -1175,7 +1184,11 @@ function on_walk_forward()
     wf = app_state.cmp.wf;
     msg = "Walk-forward validation complete: " + string(wf.n_used) + " fold(s)";
     if wf.reason <> "" then msg = msg + " -- " + wf.reason; end
-    set_status(msg, "ok");
+    if adopt_warn <> "" then
+        set_status(msg + ". " + adopt_warn, "warn");
+    else
+        set_status(msg, "ok");
+    end
 endfunction
 
 

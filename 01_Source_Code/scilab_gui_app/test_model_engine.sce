@@ -1642,6 +1642,60 @@ for ds_pair = list(list(d_c50, "const"), list(d_lin120, "linear"), list(d_quad12
 end
 check(n2_ok, "N-2: detects and explicitly labels rank-deficient zero-variance PI on constant/linear/quadratic/1e-12 series");
 
+// ---------------------------------------------------------------------------
+// Test 24: Production remediation guards (rank_models eps, profit_factor NaN,
+//          CSV RFC 4180 quotes & strict grouping, generate_signal, run_backtest,
+//          targeted walk_forward_ratio)
+// ---------------------------------------------------------------------------
+// 24a. rank_models treats 1e-15 naive RMSE as zero (matching wf_over_naive 1e-12 guard)
+M_flat = [1e-15, 1e-15, 0, 1, 50, 1e-15, 1e-15, 50; ..
+          2e-15, 2e-15, 0, 0, 50, 2e-15, 2e-15, 50; ..
+          3e-15, 3e-15, 0, 0, 50, 3e-15, 3e-15, 50];
+rk_flat = rank_models(M_flat, ["Naive"; "M1"; "M2"]);
+check(isnan(rk_flat.skill_rmse(2)) & isnan(rk_flat.skill_wf_rmse(2)) & isnan(rk_flat.tie_gap_pct), ..
+      "remed 24a: rank_models suppresses skill/tie_gap when baseline RMSE <= 1e-12");
+
+// 24b. run_backtest returns %nan profit_factor when all closed trades win (no 999.9 sentinel)
+y_win = [100; 100; 110; 110; 120; 120];
+yp_win = [100; 105; 105; 105; 125; 120];
+bt_win = run_backtest(y_win, yp_win, 1.0, -1.0, 10000, 0, 0);
+check(bt_win.n_wins >= 1 & bt_win.n_losses == 0 & isnan(bt_win.profit_factor), ..
+      "remed 24b: run_backtest profit_factor is NaN (not 999.9) with zero losing trades");
+
+// 24c. run_backtest guards starting_capital <= 0, empty y_actual, and Inf in y_actual
+bt_g_cap = %f; bt_g_n = %f; bt_g_inf = %f;
+try; run_backtest([100; 101], [100; 101], 0.5, -0.5, 0); catch; bt_g_cap = %t; end
+try; run_backtest([], [], 0.5, -0.5, 1000); catch; bt_g_n = %t; end
+try; run_backtest([100; %inf; 102], [100; 100; 102], 0.5, -0.5, 1000); catch; bt_g_inf = %t; end
+check(bt_g_cap & bt_g_n & bt_g_inf, ..
+      "remed 24c: run_backtest rejects starting_capital<=0, empty y_actual, and Inf prices");
+
+// 24d. split_quoted_csv_line handles RFC 4180 "" escaping and tight grouped-number validation
+f_rfc = split_quoted_csv_line("""a""""b"", ""1,234.50"", ""1,23,456.50"", ""-1,234.50"", ""123,45,678""");
+check(size(f_rfc, 2) == 5 & f_rfc(1) == "a""b" & f_rfc(2) == "1234.50" & ..
+      f_rfc(3) == "123456.50" & f_rfc(4) == "-1234.50" & stripblanks(f_rfc(5)) == "123,45,678", ..
+      "remed 24d: split_quoted_csv_line unescapes RFC 4180 quotes and rejects mixed 123,45,678 grouping");
+
+// 24e. generate_signal guards current_price <= 0 and non-finite prices
+sig_z = generate_signal(0, 105, 0.5, -0.5);
+sig_n = generate_signal(-10, 105, 0.5, -0.5);
+sig_nan = generate_signal(%nan, 105, 0.5, -0.5);
+sig_inf = generate_signal(%inf, 105, 0.5, -0.5);
+check(sig_z.action == "NO SIGNAL" & isnan(sig_z.pct_change) & ..
+      sig_n.action == "NO SIGNAL" & sig_nan.action == "NO SIGNAL" & sig_inf.action == "NO SIGNAL", ..
+      "remed 24e: generate_signal returns NO SIGNAL for current_price <= 0 or non-finite");
+
+// 24f. walk_forward_ratio matches walk_forward_all while evaluating only requested model + Naive
+wf_ref = walk_forward_all(d120_m, 3, 10, ES_A, ES_B, %t);
+wfr_ok = %t;
+for mk_idx = 1:size(wf_ref.keys, 2)
+    mk = wf_ref.keys(mk_idx);
+    r_got = walk_forward_ratio(d120_m, mk, 3, 10, ES_A, ES_B);
+    r_exp = wf_over_naive(wf_ref, mk_idx);
+    if abs(r_got - r_exp) > 1e-12 then wfr_ok = %f; end
+end
+check(wfr_ok, "remed 24f: targeted walk_forward_ratio matches full walk_forward_all for all 5 models");
+
 mprintf("\n========================================\n");
 mprintf("MODEL ENGINE TEST SUMMARY: %d passed, %d failed\n", n_pass, n_fail);
 mprintf("========================================\n");
