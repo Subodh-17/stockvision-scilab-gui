@@ -142,7 +142,7 @@ for k = [2, own_i, 1, own_i, 3, own_i, 4, own_i, 5, own_i, 6, own_i, 7, own_i, 8
     set(gui.dataset_popup, "value", k); on_dataset_changed();
     if k == own_i then
         good = has(app_state.data) && isequal(app_state.data.close, own_close);
-        good = good & dataset_label() == "Custom: " + own;
+        good = good & dataset_label() == "Custom: own_prices.csv";
     elseif k >= 4 & k <= 6 then
         good = ~has(app_state.data);
     elseif k >= 7 then
