@@ -513,7 +513,7 @@ function snap = ee_build_snapshot(data, analysis_res, naive_res, cmp_res, wf_res
             end
             if isfield(cmp_res, "M") & size(cmp_res.M, 2) >= 6 then
                 wf_rmse_vec(i) = cmp_res.M(i, 6);
-                if typeof(analysis_res) == "st" && isfield(analysis_res, "name") && analysis_res.name == r_item.name & wf_rmse_vec(1) > 0 then
+                if typeof(analysis_res) == "st" && isfield(analysis_res, "name") && analysis_res.name == r_item.name & wf_rmse_vec(1) > 1e-12 then
                     snap.wf_vs_naive = wf_rmse_vec(i) / wf_rmse_vec(1);
                 end
             end
