@@ -2,6 +2,20 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
+## [3.1.4] - 2026-12-28
+
+### Fixed
+- **Live prices:** a day that is still being traded is left out, with a message. Before, its latest price was used as if it were the closing price. This covers New York and Indian exchanges. On a half-day session, the day is left out until the normal closing time.
+- **Your own CSV:** the screen and the exports show only the file name. Before, they showed the full path, which can contain your Windows user name.
+- **Your own CSV:** a doubled quote inside a quoted field is read as one quote character.
+- Loading live prices keeps any data warnings on screen.
+- An invalid BUY or SELL threshold shows a warning when the default thresholds are used instead.
+- A forecast that is not a number gives NO SIGNAL.
+- **Backtest:** with no losing trade there is no profit factor, so it shows "n/a". Before, it showed 999.9.
+
+### Changed
+- The walk-forward check behind the signal runs only the selected model and the naive guess. On 45 generated price series the same checks took 1.8 seconds instead of 7.8, with the same results.
+
 ## [3.1.3] - 2026-12-28
 
 ### Changed

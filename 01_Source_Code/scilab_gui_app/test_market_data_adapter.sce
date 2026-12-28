@@ -458,6 +458,25 @@ d_num_list = mda_parse_timeseries_response(num_payload, "TESTNUM", "NASDAQ", %f)
 assert_equal_val(d_num_list.n, 30, "mda_parse_timeseries_response handles list() and numeric OHLCV fields");
 assert_equal_val(d_num_list.quality.date_gaps, 1, "mda_parse_timeseries_response preserves true date gap on unsorted bars");
 
+// 11a2. The day still being traded is left out: its price is not a close (times are UTC)
+ist = "Asia/Kolkata"; nyc = "America/New_York";
+utc_s = "function s = utc_s(y, m, d, h, mi), s = (datenum(y, m, d) - datenum(1970, 1, 1)) * 86400 + h * 3600 + mi * 60; endfunction";
+execstr(utc_s);
+assert_true(mda_day_unfinished("2025-02-20", ist, utc_s(2025, 2, 20, 9, 59)) & ~mda_day_unfinished("2025-02-20", ist, utc_s(2025, 2, 20, 10, 0)), "India: open until 15:30 local time");
+assert_true(mda_day_unfinished("2025-01-15", nyc, utc_s(2025, 1, 15, 20, 59)) & ~mda_day_unfinished("2025-01-15", nyc, utc_s(2025, 1, 15, 21, 0)), "New York in winter: open until 21:00 UTC");
+assert_true(mda_day_unfinished("2025-07-15", nyc, utc_s(2025, 7, 15, 19, 59)) & ~mda_day_unfinished("2025-07-15", nyc, utc_s(2025, 7, 15, 20, 0)), "New York in summer: open until 20:00 UTC");
+assert_true(mda_day_unfinished("2025-03-07", nyc, utc_s(2025, 3, 7, 20, 30)) & ~mda_day_unfinished("2025-03-10", nyc, utc_s(2025, 3, 10, 20, 30)), "New York: summer time starts on 9 March 2025");
+assert_true(mda_day_unfinished("2025-10-31", nyc, utc_s(2025, 10, 31, 19, 30)) & ~mda_day_unfinished("2025-10-31", nyc, utc_s(2025, 10, 31, 20, 30)) & mda_day_unfinished("2025-11-03", nyc, utc_s(2025, 11, 3, 20, 30)), "New York: summer time ends on 2 November 2025");
+assert_true(~mda_day_unfinished("2025-02-20", "UTC", utc_s(2025, 2, 20, 1, 0)), "Unknown exchange hours: the day is kept");
+live_payload = num_payload; live_payload.meta.exchange_timezone = ist;
+live_payload.values($+1) = struct("datetime", "2025-02-21", "open", 120, "high", 122, "low", 119, "close", 121, "volume", 5000);
+live_payload._cache_meta = struct("retrieved_sec", utc_s(2025, 2, 21, 6, 0));
+d_open = mda_parse_timeseries_response(live_payload, "TESTNUM", "NASDAQ", %t);
+live_payload._cache_meta.retrieved_sec = utc_s(2025, 2, 21, 12, 0);
+d_closed = mda_parse_timeseries_response(live_payload, "TESTNUM", "NASDAQ", %t);
+assert_true(d_open.n == 30 & d_open.quality.date_last == "2025-02-20" & d_open.quality.dropped == 1 & strindex(strcat(d_open.warnings, " "), "Left out 2025-02-21") <> [], "A reply fetched during trading loses its last day, with a warning");
+assert_true(d_closed.n == 31 & d_closed.quality.date_last == "2025-02-21" & d_closed.quality.dropped == 0, "A reply fetched after the close keeps its last day");
+
 // 11b. Null api_key in JSON defaults cleanly to empty string "" (never [])
 null_cfg_path = TMPDIR + filesep() + "sv_null_key_cfg.json";
 mputl("{""provider"":""twelvedata"",""api_key"":null}", null_cfg_path);
