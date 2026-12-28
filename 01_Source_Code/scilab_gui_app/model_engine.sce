@@ -111,22 +111,32 @@ endfunction
 
 
 function fields = split_quoted_csv_line(line)
-    // Fields in double quotes may hold commas. Grouped numbers ("1,23,456.50") lose their separators.
+    // Fields in double quotes may hold commas; RFC 4180 doubled quotes ("") unescape to ".
+    // Valid grouped numbers ("1,234.50", "1,23,456.50", "-1,234.50") lose their separators.
     fields = []; cur = ""; quoted = %f;
-    for pos = 1:length(line)
+    n = length(line);
+    pos = 1;
+    while pos <= n
         ch = part(line, pos);
         if ch == """" then
-            quoted = ~quoted;
+            if quoted & pos < n & part(line, pos + 1) == """" then
+                cur = cur + """";
+                pos = pos + 1;
+            else
+                quoted = ~quoted;
+            end
         elseif ch == "," & ~quoted then
             fields = [fields, cur]; cur = "";
         else
             cur = cur + ch;
         end
+        pos = pos + 1;
     end
     fields = [fields, cur];
     for j = 1:size(fields, 2)
-        if regexp(stripblanks(fields(j)), "/^\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?$/") <> [] then
-            fields(j) = strsubst(fields(j), ",", "");
+        sf = stripblanks(fields(j));
+        if regexp(sf, "/^-?(\d{1,3}(,\d{3})+|\d{1,2}(,\d{2})*,\d{3})(\.\d+)?$/") <> [] then
+            fields(j) = strsubst(sf, ",", "");
         end
     end
 endfunction
@@ -1473,8 +1483,8 @@ function rk = rank_models(M, labels)
     rk.skill_rmse = zeros(nm, 1) * %nan;
     rk.skill_wf_rmse = zeros(nm, 1) * %nan;
     for i = 2:nm
-        if M(1, 1) > 0 then rk.skill_rmse(i) = (1 - M(i, 1) / M(1, 1)) * 100; end
-        if M(1, 6) > 0 then rk.skill_wf_rmse(i) = (1 - M(i, 6) / M(1, 6)) * 100; end
+        if M(1, 1) > 1e-12 & ~isinf(M(1, 1)) then rk.skill_rmse(i) = (1 - M(i, 1) / M(1, 1)) * 100; end
+        if M(1, 6) > 1e-12 & ~isinf(M(1, 6)) then rk.skill_wf_rmse(i) = (1 - M(i, 6) / M(1, 6)) * 100; end
     end
     rk.naive_rank_pos = find(order == 1);
 
@@ -1483,7 +1493,7 @@ function rk = rank_models(M, labels)
     sv = []; for a = 1:size(order, "*"); if order(a) > 1 then sv = [sv; order(a)]; end; end
     if size(sv, "*") >= 2 then
         r1 = M(sv(1), 1); r2 = M(sv(2), 1);
-        if r1 > 0 then
+        if min(r1, r2) > 1e-12 & ~isinf(r1) & ~isinf(r2) then
             rk.tie_gap_pct = abs(r2 - r1) / min(r1, r2) * 100;
             rk.near_tie = rk.tie_gap_pct < 1;
         end
@@ -1568,25 +1578,45 @@ endfunction
 
 function ratio = walk_forward_ratio(data, model_key, n_req, ar_lookback, es_alpha, es_beta)
     // Walk-forward error of one model over the naive guess; NaN when the data is too short to check.
+    // Evaluates only Naive + the requested model (same fold geometry as walk_forward_all).
     ratio = %nan;
+    if model_key == "NAIVE" then
+        only_keys = ["NAIVE"];
+    else
+        only_keys = ["NAIVE", model_key];
+    end
     try
-        wf = walk_forward_all(data, n_req, ar_lookback, es_alpha, es_beta, %t);
-        ratio = wf_over_naive(wf, find(wf.keys == model_key));
+        wf = walk_forward_all(data, n_req, ar_lookback, es_alpha, es_beta, %t, 1.0, only_keys);
+        idx = find(wf.keys == model_key);
+        if ~isempty(idx) then ratio = wf_over_naive(wf, idx(1)); end
     catch
-        lasterror();   // read and clear: a short dataset is a normal case, and NaN gives NO SIGNAL
+        err = lasterror();
+        err_l = convstr(err, "l");
+        if strindex(err_l, "walk-forward needs at least") <> [] | ..
+           strindex(err_l, "too few") <> [] | ..
+           strindex(err_l, "not enough") <> [] | ..
+           strindex(err_l, "insufficient") <> [] | ..
+           strindex(err_l, "df=") <> [] then
+            return;   // expected short-dataset / AR df case: NaN gives NO SIGNAL
+        end
+        error("walk_forward_ratio(" + model_key + ") failed: " + err);
     end
 endfunction
 
 
-function wf = walk_forward_all(data, n_req, ar_lookback, es_alpha, es_beta, include_ridge, ridge_lambda)
+function wf = walk_forward_all(data, n_req, ar_lookback, es_alpha, es_beta, include_ridge, ridge_lambda, model_keys)
     // Expanding-window validation for models on the same folds.
     // Fold f trains on rows 1..train_end(f) and tests on the next fold_size rows.
     // Each fold runs on data TRUNCATED at its own test end, so nothing after the fold exists.
     if argn(2) < 6 then include_ridge = %f; end
     if argn(2) < 7 then ridge_lambda = 1.0; end
+    if argn(2) < 8 then model_keys = []; end
     ar_req = ar_training_requirements(ar_lookback);
 
-    if include_ridge then
+    if ~isempty(model_keys) then
+        keys = model_keys;
+        labels = model_keys';
+    elseif include_ridge then
         keys = ["NAIVE", "LR", "AR", "ES", "RIDGE"];
         labels = ["Naive"; "LR"; "AR"; "ES"; "Ridge"];
     else
@@ -1812,15 +1842,20 @@ function signal = generate_signal(current_price, predicted_price, buy_threshold,
     if ~has_u2 then theil_u2 = %nan; end
     has_wf = (argn(2) >= 6);
     if ~has_wf then wf_vs_naive = %nan; end
-    pct_change = (predicted_price - current_price) / current_price * 100;
-    if (has_u2 & (isnan(theil_u2) | theil_u2 >= 1)) | (has_wf & (isnan(wf_vs_naive) | wf_vs_naive >= 1)) then
+    if isnan(current_price) | isinf(current_price) | current_price <= 0 | isnan(predicted_price) | isinf(predicted_price) then
+        pct_change = %nan;
         action = "NO SIGNAL";
-    elseif pct_change >= buy_threshold then
-        action = "BUY";
-    elseif pct_change <= sell_threshold then
-        action = "SELL";
     else
-        action = "HOLD";
+        pct_change = (predicted_price - current_price) / current_price * 100;
+        if (has_u2 & (isnan(theil_u2) | theil_u2 >= 1)) | (has_wf & (isnan(wf_vs_naive) | wf_vs_naive >= 1)) then
+            action = "NO SIGNAL";
+        elseif pct_change >= buy_threshold then
+            action = "BUY";
+        elseif pct_change <= sell_threshold then
+            action = "SELL";
+        else
+            action = "HOLD";
+        end
     end
     signal = struct();
     signal.action = action;
@@ -1897,14 +1932,21 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
 
     // A NaN/non-positive price would corrupt the whole multiplicative chain.
     // A NaN y_pred is harmless (fails both thresholds -> HOLD).
-    if or(isnan(y_actual)) | or(y_actual <= 0) then
-        error("run_backtest: y_actual contains a NaN or non-positive price -- clean the data " + ..
+    if isnan(starting_capital) | isinf(starting_capital) | starting_capital <= 0 then
+        error("run_backtest: starting_capital must be finite and positive.");
+    end
+    if or(isnan(y_actual)) | or(isinf(y_actual)) | or(y_actual <= 0) then
+        error("run_backtest: y_actual contains a NaN, Inf, or non-positive price -- clean the data " + ..
               "(e.g. via load_dataset()) before backtesting.");
     end
 
     cost_frac = (transaction_cost_pct + slippage_pct) / 100;
 
     n = size(y_actual, 1);
+    if n < 1 then
+        error("run_backtest: y_actual must be non-empty.");
+    end
+    // Note: n == 1 returns starting_capital unchanged with zero trades (see test 7d).
     strategy_value = zeros(n, 1);
     buyhold_value = zeros(n, 1);
     position = zeros(n, 1);
@@ -1964,8 +2006,12 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
     ann_s = %nan; ann_b = %nan;
     if n_days >= 30 then          // shorter windows are too noisy to annualize
         yrs = n_days / 252;
-        ann_s = ((strategy_value($) / starting_capital)^(1/yrs) - 1) * 100;
-        ann_b = ((buyhold_value($) / starting_capital)^(1/yrs) - 1) * 100;
+        if strategy_value($) > 0 then
+            ann_s = ((strategy_value($) / starting_capital)^(1/yrs) - 1) * 100;
+        end
+        if buyhold_value($) > 0 then
+            ann_b = ((buyhold_value($) / starting_capital)^(1/yrs) - 1) * 100;
+        end
     end
 
     buyhold_costs_paid = starting_capital * cost_frac;
@@ -1988,9 +2034,8 @@ function bt = run_backtest(y_actual, y_pred, buy_threshold, sell_threshold, star
         losses = abs(sum(trade_net(trade_net < 0)));
         if losses > 1e-8 then
             profit_factor = gains / losses;
-        elseif gains > 1e-8 then
-            profit_factor = 999.9;
         end
+        // Undefined (%nan) when there are no losing trades (never report a magic sentinel like 999.9).
     end
 
     bt = struct();

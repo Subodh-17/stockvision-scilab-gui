@@ -363,7 +363,12 @@ function cfg = mda_load_config(custom_path)
 
                 if isfield(parsed, "cache_enabled") & typeof(parsed.cache_enabled) == "boolean" then cfg.cache_enabled = parsed.cache_enabled; end
                 if isfield(parsed, "cache_ttl_hours") & typeof(parsed.cache_ttl_hours) == "constant" & ~isempty(parsed.cache_ttl_hours) then cfg.cache_ttl_hours = parsed.cache_ttl_hours; end
-                if isfield(parsed, "default_outputsize") & typeof(parsed.default_outputsize) == "constant" & ~isempty(parsed.default_outputsize) then cfg.default_outputsize = min(max(round(parsed.default_outputsize(1)), 1), 5000); end
+                if isfield(parsed, "default_outputsize") & typeof(parsed.default_outputsize) == "constant" & ~isempty(parsed.default_outputsize) then
+                    raw_os = parsed.default_outputsize(1);
+                    if isreal(raw_os) & ~isnan(raw_os) & ~isinf(raw_os) then
+                        cfg.default_outputsize = min(max(round(raw_os), 30), 5000);   // 30 = MIN_ROWS_LOAD
+                    end
+                end
                 if isfield(parsed, "attribution") & typeof(parsed.attribution) == "string" then cfg.attribution = parsed.attribution; end
                 if isfield(parsed, "base_url") & typeof(parsed.base_url) == "string" & stripblanks(parsed.base_url) <> "" then cfg.base_url = stripblanks(parsed.base_url); end
                 cfg.config_source = config_path;
@@ -1554,9 +1559,9 @@ function data = mda_fetch_market_data(symbol, exchange, outputsize, force_refres
     cfg.api_key = fk_clean;
 
     // Build request URL (never embed API keys in URL query parameters)
-    url = base_u + "/time_series?symbol=" + symbol + "&interval=1day&outputsize=" + string(outputsize);
+    url = base_u + "/time_series?symbol=" + mda_url_encode_token(symbol, %f, %f) + "&interval=1day&outputsize=" + string(outputsize);
     if exchange <> "" & exchange <> "AUTO" then
-        url = url + "&exchange=" + exchange;
+        url = url + "&exchange=" + mda_url_encode_token(exchange, %f, %f);
     end
     headers_vec = ["Authorization: apikey " + cfg.api_key];
     timeout_sec = mda_sanitize_timeout(cfg);
