@@ -71,6 +71,19 @@ assert_equal_val(cfg.default_outputsize, 120, "Default outputsize is 120 bars");
 loaded_cfg = mda_load_config();
 assert_equal_val(loaded_cfg.provider, "twelvedata", "Loaded config preserves twelvedata provider");
 
+// Remediation: default_outputsize clamps < 30 to 30 and ignores NaN/Inf
+tmp_cfg_low = TMPDIR + filesep() + "mda_cfg_low.json";
+mputl("{""provider"":""twelvedata"",""default_outputsize"":5}", tmp_cfg_low);
+cfg_low = mda_load_config(tmp_cfg_low);
+assert_equal_val(cfg_low.default_outputsize, 30, "default_outputsize < 30 clamped to MIN_ROWS_LOAD (30)");
+mdelete(tmp_cfg_low);
+
+tmp_cfg_nan = TMPDIR + filesep() + "mda_cfg_nan.json";
+mputl("{""provider"":""twelvedata"",""default_outputsize"":1e400}", tmp_cfg_nan);
+cfg_nan = mda_load_config(tmp_cfg_nan);
+assert_equal_val(cfg_nan.default_outputsize, 120, "default_outputsize overflow/Inf ignored (keeps default 120)");
+mdelete(tmp_cfg_nan);
+
 
 // ---------------------------------------------------------------------------
 // Group 2: US Equity Mock Parsing & Chronological Invariance (AAPL)
@@ -1305,6 +1318,19 @@ assert_true(strindex(san_13q, low_sec_13q) == [] & strindex(san_13q, suf_sec_13q
             strindex(san_13q, mda_base64_encode(part(raw_sec_13q, 2:16))) == [] & ..
             strindex(san_13q, "Market data error (HTTP 429) on INFY/NSE") <> [], ..
             "13q. Extended redaction masks lowercase, >=8 suffix/prefix, shifted Base64, Base64url, double-encoded, and \/ forms cleanly");
+
+// Remediation 13r: symbol and exchange query parameters are URL-encoded
+spy_td_url = "";
+cfg_enc = mda_default_config();
+cfg_enc.api_key = "TD_ENC_TEST_KEY_99";
+cfg_enc.cache_enabled = %f;
+try
+    mda_fetch_market_data("INFY/NS", "NSE:IN", 60, %f, cfg_enc);
+catch
+    lasterror();
+end
+assert_true(strindex(spy_td_url, "symbol=INFY%2FNS") <> [] & strindex(spy_td_url, "exchange=NSE%3AIN") <> [], ..
+            "13r. symbol and exchange parameters are URL-encoded in request URL");
 
 clear http_get spy_td_calls spy_td_url spy_td_hdrs spy_td_tmo spy_td_fol spy_td_verb spy_td_nargs spy_td_mode spy_td_forced_hc;
 exec(adapter_path, -1);
