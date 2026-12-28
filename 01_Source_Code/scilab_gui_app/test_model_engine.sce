@@ -1655,6 +1655,19 @@ rk_flat = rank_models(M_flat, ["Naive"; "M1"; "M2"]);
 check(isnan(rk_flat.skill_rmse(2)) & isnan(rk_flat.skill_wf_rmse(2)) & isnan(rk_flat.tie_gap_pct), ..
       "remed 24a: rank_models suppresses skill/tie_gap when baseline RMSE <= 1e-12");
 
+// 24a-2. rank_models suppresses skill/tie_gap on %inf baseline or r2 == 0 / %inf
+M_inf = [%inf, 1, 1, 0, 50, %inf, 1, 50; ..
+         1.0,  1, 1, 0, 50, 1.0,  1, 50; ..
+         %inf, 1, 1, 0, 50, %inf, 1, 50];
+rk_inf = rank_models(M_inf, ["Naive"; "M1"; "M2"]);
+M_r2z = [1.0, 1, 1, 0, 50, 1.0, 1, 50; ..
+         0.5, 1, 1, 0, 50, 0.5, 1, 50; ..
+         0.0, 0, 0, 0, 50, 0.0, 0, 50];
+rk_r2z = rank_models(M_r2z, ["Naive"; "M1"; "M2"]);
+check(isnan(rk_inf.skill_rmse(2)) & isnan(rk_inf.skill_wf_rmse(2)) & isnan(rk_inf.tie_gap_pct) & ~rk_inf.near_tie & ..
+      isnan(rk_r2z.tie_gap_pct) & ~rk_r2z.near_tie, ..
+      "remed 24a-2: rank_models suppresses skill/tie_gap and near_tie on Inf or zero RMSE");
+
 // 24b. run_backtest returns %nan profit_factor when all closed trades win (no 999.9 sentinel)
 y_win = [100; 100; 110; 110; 120; 120];
 yp_win = [100; 105; 105; 105; 125; 120];

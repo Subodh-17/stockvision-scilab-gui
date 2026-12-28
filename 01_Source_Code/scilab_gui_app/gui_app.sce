@@ -1236,8 +1236,12 @@ function on_explain()
     global gui app_state
     if ~has(app_state.data) then set_status("Load a dataset first.", "error"); return; end
     if ~has(app_state.analysis) then set_status("Click Run Analysis first before explaining.", "error"); return; end
+    thresh_warn = "";
     [ok, p, msg] = read_params();
-    if ~ok then p = struct("buy", 0.5, "sell", -0.5); end
+    if ~ok then
+        p = struct("buy", 0.5, "sell", -0.5);
+        thresh_warn = "Warning: " + msg + " Using fallback display thresholds (buy=0.5, sell=-0.5).";
+    end
     set_status("Generating forecast explanation (" + app_state.ai_mode + ")...");
     drawnow();
     try
@@ -1262,13 +1266,22 @@ function on_explain()
         app_state.ai_explanation = lines;
         show_info_tab("ai");
         if used_mode == "AI_GEMINI_LIVE" | used_mode == "AI_GEMINI_MOCK" then
-            set_status("Forecast explanation generated via Google Gemini AI Assistant.", "ok");
+            base_msg = "Forecast explanation generated via Google Gemini AI Assistant.";
+            base_kind = "ok";
         elseif used_mode == "FALLBACK_TO_OFFLINE" then
-            set_status("The AI service did not answer. Showing the offline explanation.", "info");
+            base_msg = "The AI service did not answer. Showing the offline explanation.";
+            base_kind = "info";
         elseif app_state.ai_mode == "ai" then
-            set_status("Gemini is not set up, so this is the offline explanation. Set GEMINI_API_KEY to use it.", "info");
+            base_msg = "Gemini is not set up, so this is the offline explanation. Set GEMINI_API_KEY to use it.";
+            base_kind = "info";
         else
-            set_status("Offline explanation ready.", "ok");
+            base_msg = "Offline explanation ready.";
+            base_kind = "ok";
+        end
+        if thresh_warn <> "" then
+            set_status(base_msg + " " + thresh_warn, "warn");
+        else
+            set_status(base_msg, base_kind);
         end
     catch
         err = lasterror();

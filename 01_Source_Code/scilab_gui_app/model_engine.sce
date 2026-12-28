@@ -1483,8 +1483,8 @@ function rk = rank_models(M, labels)
     rk.skill_rmse = zeros(nm, 1) * %nan;
     rk.skill_wf_rmse = zeros(nm, 1) * %nan;
     for i = 2:nm
-        if M(1, 1) > 1e-12 then rk.skill_rmse(i) = (1 - M(i, 1) / M(1, 1)) * 100; end
-        if M(1, 6) > 1e-12 then rk.skill_wf_rmse(i) = (1 - M(i, 6) / M(1, 6)) * 100; end
+        if M(1, 1) > 1e-12 & ~isinf(M(1, 1)) then rk.skill_rmse(i) = (1 - M(i, 1) / M(1, 1)) * 100; end
+        if M(1, 6) > 1e-12 & ~isinf(M(1, 6)) then rk.skill_wf_rmse(i) = (1 - M(i, 6) / M(1, 6)) * 100; end
     end
     rk.naive_rank_pos = find(order == 1);
 
@@ -1493,7 +1493,7 @@ function rk = rank_models(M, labels)
     sv = []; for a = 1:size(order, "*"); if order(a) > 1 then sv = [sv; order(a)]; end; end
     if size(sv, "*") >= 2 then
         r1 = M(sv(1), 1); r2 = M(sv(2), 1);
-        if r1 > 1e-12 then
+        if min(r1, r2) > 1e-12 & ~isinf(r1) & ~isinf(r2) then
             rk.tie_gap_pct = abs(r2 - r1) / min(r1, r2) * 100;
             rk.near_tie = rk.tie_gap_pct < 1;
         end
