@@ -562,7 +562,8 @@ endfunction
 function s = dataset_label()
     global app_state
     if app_state.custom_path <> "" then
-        s = "Custom: " + app_state.custom_path;
+        [folder, name, ext] = fileparts(app_state.custom_path);   // no folder: exports are shared, and it can hold a user name
+        s = "Custom: " + name + ext;
     elseif has(app_state.data) & isfield(app_state.data, "source_mode") & app_state.data.source_mode == "MOCK_MARKET" then
         s = "MOCK " + app_state.data.symbol + " (" + app_state.data.exchange + ", synthetic fixture)";
     elseif has(app_state.data) & isfield(app_state.data, "source_mode") & app_state.data.source_mode == "LIVE_MARKET" then
@@ -959,7 +960,8 @@ function on_fetch_market_data()
 
     invalidate("all", "Market data loaded: " + sym + " (" + exch + ", " + string(d.n) + " bars). Click Run Analysis.");
     show_info_tab("dq");
-    set_status("Market data loaded: " + sym + " (" + exch + ", " + string(d.n) + " bars, " + d.data_freshness + ").", "ok");
+    done_msg = "Market data loaded: " + sym + " (" + exch + ", " + string(d.n) + " bars, " + d.data_freshness + ").";
+    if size(d.warnings, 1) > 0 then set_loaded_status(done_msg); else set_status(done_msg, "ok"); end
 endfunction
 
 

@@ -714,6 +714,30 @@ function matched = mda_symbols_match(req_sym, resp_sym, req_exchange)
 endfunction
 
 
+function unfinished = mda_day_unfinished(iso_date, tz, now_sec)
+    // %t while the exchange is still trading on iso_date: its price is not a closing price yet.
+    // now_sec is UTC seconds. An unknown time zone gives %f.
+    // shortcut: half-day sessions count as open until the normal close; add a holiday calendar if that matters.
+    unfinished = %f;
+    [y, m, d, ok] = parse_iso_date(iso_date);
+    if ~ok then return; end
+    day = datenum(y, m, d);
+    select tz
+    case "Asia/Kolkata" then
+        offset_h = 5.5; close_h = 15.5;
+    case "America/New_York" then
+        // US summer time: second Sunday of March to first Sunday of November
+        dst_start = datenum(y, 3, 8) + modulo(8 - weekday(datenum(y, 3, 8)), 7);
+        dst_end = datenum(y, 11, 1) + modulo(8 - weekday(datenum(y, 11, 1)), 7);
+        offset_h = -5; close_h = 16;
+        if day >= dst_start & day < dst_end then offset_h = -4; end
+    else
+        return;
+    end
+    unfinished = now_sec + offset_h * 3600 < (day - datenum(1970, 1, 1)) * 86400 + close_h * 3600;
+endfunction
+
+
 function data = mda_parse_timeseries_response(res, requested_symbol, requested_exchange, is_cache_hit, api_key, strict_symbol)
     // Validates a parsed Twelve Data struct response and normalizes it into
     // the exact data schema expected by StockVision's model_engine.sce.
@@ -946,6 +970,17 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
         close_kept = close_kept(sort_idx); volume_kept = volume_kept(sort_idx);
         serial_kept = sorted_serial;
         warnings = [warnings; "Market bars were re-sorted into strict ascending chronological order."];
+    end
+
+    // Today's bar holds the latest price, not a close, until the exchange closes. A cached reply is judged by when it was fetched.
+    as_of = getdate("s");
+    if isfield(res, "_cache_meta") && isfield(res._cache_meta, "retrieved_sec") then as_of = res._cache_meta.retrieved_sec; end
+    if mda_day_unfinished(dates_kept($), meta_timezone, as_of) then
+        warnings = [warnings; "Left out " + dates_kept($) + ": trading had not closed when the prices were fetched."];
+        n_kept = n_kept - 1; n_dropped = n_dropped + 1;
+        dates_kept = dates_kept(1:n_kept); open_kept = open_kept(1:n_kept); high_kept = high_kept(1:n_kept);
+        low_kept = low_kept(1:n_kept); close_kept = close_kept(1:n_kept); volume_kept = volume_kept(1:n_kept);
+        serial_kept = serial_kept(1:n_kept);
     end
 
     if n_kept < MIN_ROWS_LOAD then
