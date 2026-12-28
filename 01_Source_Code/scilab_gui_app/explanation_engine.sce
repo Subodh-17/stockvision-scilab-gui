@@ -25,6 +25,19 @@ catch
 end
 
 
+// Ensure shared_utils.sce is available when explanation_engine.sce is loaded standalone
+if ~exists("sv_validate_base_url") then
+    try
+        if typeof(EE_SCRIPT_DIR) == "string" & EE_SCRIPT_DIR <> "" & isfile(EE_SCRIPT_DIR + "shared_utils.sce") then
+            exec(EE_SCRIPT_DIR + "shared_utils.sce", -1);
+        elseif isfile(pwd() + filesep() + "shared_utils.sce") then
+            exec(pwd() + filesep() + "shared_utils.sce", -1);
+        end
+    catch
+    end
+end
+
+
 // ---------------------------------------------------------------------------
 // 1. Path and Directory Helpers
 // ---------------------------------------------------------------------------
@@ -181,77 +194,17 @@ endfunction
 
 
 function out = ee_mask_ci(msg, needle)
-    // Case-insensitive masking in one pass. It must not rescan its own output:
-    // the mask can contain the key text (e.g. a key set to "API_KEY").
-    out = ""; cursor = 1;
-    for p0 = strindex(convstr(msg, "l"), convstr(needle, "l"))
-        if p0 < cursor then continue; end
-        out = out + part(msg, cursor:p0-1) + "***MASKED_API_KEY***";
-        cursor = p0 + length(needle);
-    end
-    out = out + part(msg, cursor:length(msg));
+    // Case-insensitive single-pass masking via shared sv_replace_ci().
+    out = sv_replace_ci(msg, needle, "***MASKED_API_KEY***");
 endfunction
 
 
 function clean_msg = ee_sanitize_error(err_raw, api_key)
-    // Sanitizes error messages by masking API keys, header tokens, and secrets
-    // before displaying in GUI controls, logs, or exported reports.
-    if typeof(err_raw) <> "string" then
-        clean_msg = string(err_raw);
+    // Delegates to shared sv_sanitize_error() in shared_utils.sce.
+    if argn(2) >= 2 then
+        clean_msg = sv_sanitize_error(err_raw, api_key);
     else
-        clean_msg = strcat(err_raw, " ");
-    end
-    clean_msg = stripblanks(clean_msg);
-
-    // Mask query params and HTTP auth/API-key headers (case-insensitive)
-    try
-        clean_msg = strsubst(clean_msg, "/[kK][eE][yY]=[^& \t\r\n""'']+/", "key=***MASKED***", "r");
-        clean_msg = strsubst(clean_msg, "/[aA][pP][iI]_?[kK][eE][yY]=[^& \t\r\n""'']+/", "api_key=***MASKED***", "r");
-        clean_msg = strsubst(clean_msg, "/[xX]-[gG][oO][oO][gG]-[aA][pP][iI]-[kK][eE][yY]\s*[:=]\s*[^\r\n,;""''\}\]]+/", "x-goog-api-key: ***MASKED***", "r");
-        clean_msg = strsubst(clean_msg, "/[xX]-[aA][pP][iI]-[kK][eE][yY]\s*[:=]\s*[^\r\n,;""''\}\]]+/", "x-api-key: ***MASKED***", "r");
-        clean_msg = strsubst(clean_msg, "/[aA][uU][tT][hH][oO][rR][iI][zZ][aA][tT][iI][oO][n]\s*[:=]\s*[^\r\n,;""''\}\]]+/", "Authorization: ***MASKED***", "r");
-        clean_msg = strsubst(clean_msg, "/[bB][eE][aA][rR][eE][rR]\s+[^& \t\r\n""'']+/", "Bearer ***MASKED***", "r");
-    catch
-        // In case regex throws
-    end
-
-    // Strip raw key string & common encodings if provided and nontrivial.
-    // Reuse mda_sanitize_error when available for full Base64/alignment coverage.
-    if argn(2) >= 2 & typeof(api_key) == "string" & size(api_key, "*") == 1 then
-        key_trimmed = stripblanks(api_key);
-        if length(key_trimmed) >= 4 & convstr(key_trimmed, "l") <> "demo" then
-            if isdef("mda_sanitize_error") then
-                try
-                    clean_msg = mda_sanitize_error(clean_msg, key_trimmed);
-                catch
-                    // Fall through to local masking
-                end
-            end
-            clean_msg = strsubst(clean_msg, key_trimmed, "***MASKED_API_KEY***");
-            // Case-insensitive match for length >= 6
-            klen = length(key_trimmed);
-            if klen >= 6 then
-                clean_msg = ee_mask_ci(clean_msg, key_trimmed);
-            end
-            // JSON-escaped slash representation
-            if strindex(key_trimmed, "/") <> [] then
-                clean_msg = strsubst(clean_msg, strsubst(key_trimmed, "/", "\/"), "***MASKED_API_KEY***");
-            end
-            // Common percent-encoded punctuation in keys
-            enc_key = strsubst(strsubst(strsubst(strsubst(strsubst(key_trimmed, "%", "%25"), "+", "%2B"), "/", "%2F"), "=", "%3D"), "-", "%2D");
-            if enc_key <> key_trimmed then
-                clean_msg = strsubst(clean_msg, enc_key, "***MASKED_API_KEY***");
-                clean_msg = strsubst(clean_msg, convstr(enc_key, "l"), "***MASKED_API_KEY***");
-            end
-            // Truncated prefixes and suffixes >= 8 chars (when mda_sanitize_error isn't loaded)
-            if ~isdef("mda_sanitize_error") & klen >= 8 then
-                for flen = min(klen - 1, 64):-1:8
-                    for frag = [part(key_trimmed, 1:flen), part(key_trimmed, klen-flen+1:klen)]
-                        clean_msg = ee_mask_ci(clean_msg, frag);
-                    end
-                end
-            end
-        end
+        clean_msg = sv_sanitize_error(err_raw);
     end
 endfunction
 
@@ -302,23 +255,13 @@ endfunction
 
 function s = ee_fmt_num(val, dec)
     if argn(2) < 2 then dec = 2; end
-    if isnan(val) then s = "n/a"; return; end
-    if isinf(val) then
-        if val > 0 then s = "+Inf"; else s = "-Inf"; end
-        return;
-    end
-    s = msprintf("%." + string(dec) + "f", val);
+    s = sv_fmt_num(val, dec, %t);
 endfunction
 
 
 function s = ee_fmt_pct(val, dec)
     if argn(2) < 2 then dec = 2; end
-    if isnan(val) then s = "n/a"; return; end
-    if val >= 0 then
-        s = "+" + msprintf("%." + string(dec) + "f%%", val);
-    else
-        s = msprintf("%." + string(dec) + "f%%", val);
-    end
+    s = sv_fmt_signed_pct(val, dec);
 endfunction
 
 
@@ -1039,160 +982,12 @@ endfunction
 // ---------------------------------------------------------------------------
 
 function [base_u, ok_url, url_err, is_loopback] = ee_validate_base_url(raw_url, allow_loopback)
-    // Validates Gemini AI provider base URL before constructing endpoints or sending x-goog-api-key headers:
-    // - Production requests strictly require HTTPS https://generativelanguage.googleapis.com (default or :443)
-    //   with an explicit /v1beta/models or /v1/models path (no query, fragment, userinfo, backslash, control, or non-ASCII chars).
-    // - Loopback (127.0.0.1 / localhost with numeric port 1..65535) is rejected unless allow_loopback == %t.
-    base_u = "";
-    ok_url = %f;
-    url_err = "";
-    is_loopback = %f;
-
+    // Delegates to shared sv_validate_base_url() in shared_utils.sce.
     allow_lb = %f;
-    if argn(2) >= 2 & typeof(allow_loopback) == "boolean" & size(allow_loopback, "*") == 1 then
-        allow_lb = allow_loopback;
-    end
-
-    if typeof(raw_url) <> "string" | size(raw_url, "*") <> 1 then
-        url_err = "Invalid AI provider base URL (expected scalar string).";
-        return;
-    end
-    if raw_url == "" then
-        url_err = "Invalid AI provider base URL (empty).";
-        return;
-    end
-
-    raw_codes = asciimat(raw_url);
-    if or(raw_codes <= 32 | raw_codes >= 127) | ..
-       strindex(raw_url, "?") <> [] | strindex(raw_url, "#") <> [] | ..
-       strindex(raw_url, "@") <> [] | strindex(raw_url, "\") <> [] | ..
-       strindex(raw_url, ";") <> [] | strindex(raw_url, """") <> [] | strindex(raw_url, "''") <> [] | ..
-       strindex(raw_url, "..") <> [] then
-        url_err = "Invalid characters in AI provider base URL.";
-        return;
-    end
-
-    u_trim = raw_url;
-    while length(u_trim) > 0 & part(u_trim, length(u_trim)) == "/"
-        u_trim = part(u_trim, 1:length(u_trim)-1);
-    end
-
-    ul = convstr(u_trim, "l");
-    scheme_l = "";
-    rest = "";
-    is_https = %f;
-    if length(ul) > 8 & part(ul, 1:8) == "https://" then
-        is_https = %t;
-        scheme_l = "https";
-        rest = part(ul, 9:length(ul));
-        orig_rest = part(u_trim, 9:length(u_trim));
-    elseif length(ul) > 7 & part(ul, 1:7) == "http://" then
-        scheme_l = "http";
-        rest = part(ul, 8:length(ul));
-        orig_rest = part(u_trim, 8:length(u_trim));
-    else
-        url_err = "Invalid AI provider base URL scheme (HTTPS required).";
-        return;
-    end
-
-    slash_pos = strindex(rest, "/");
-    if isempty(slash_pos) then
-        authority = rest;
-        path_part = "";
-        orig_path = "";
-    else
-        authority = part(rest, 1:slash_pos(1)-1);
-        path_part = part(rest, slash_pos(1):length(rest));
-        orig_path = part(orig_rest, slash_pos(1):length(orig_rest));
-    end
-    if authority == "" then
-        url_err = "Invalid AI provider base URL (missing hostname).";
-        return;
-    end
-
-    // Explicit host and integer port parsing
-    colon_pos = strindex(authority, ":");
-    host_l = authority;
-    port_str = "";
-    port_num = -1;
-    if ~isempty(colon_pos) then
-        if size(colon_pos, "*") > 1 then
-            url_err = "Invalid port syntax in AI provider base URL.";
-            return;
-        end
-        host_l = part(authority, 1:colon_pos(1)-1);
-        port_str = part(authority, colon_pos(1)+1:length(authority));
-        if port_str == "" | length(port_str) > 5 then
-            url_err = "Invalid port in AI provider base URL (expected digits 1-65535).";
-            return;
-        end
-        pcodes = asciimat(port_str);
-        if or(pcodes < 48 | pcodes > 57) then
-            url_err = "Malformed non-numeric port in AI provider base URL.";
-            return;
-        end
-        port_num = strtod(port_str);
-        if isnan(port_num) | isinf(port_num) | port_num < 1 | port_num > 65535 then
-            url_err = "Out-of-range port in AI provider base URL (expected 1-65535).";
-            return;
-        end
-    end
-
-    // Strict ASCII hostname validation
-    if host_l == "" | part(host_l, 1) == "." | part(host_l, length(host_l)) == "." then
-        url_err = "Invalid hostname syntax in AI provider base URL.";
-        return;
-    end
-    hcodes = asciimat(host_l);
-    for hi = 1:size(hcodes, "*")
-        c = hcodes(hi);
-        if ~((c >= 97 & c <= 122) | (c >= 48 & c <= 57) | c == 45 | c == 46) then
-            url_err = "Invalid character in AI provider base URL hostname.";
-            return;
-        end
-    end
-
-    // Production allowlist: exact HTTPS generativelanguage.googleapis.com with API models path
-    if host_l == "generativelanguage.googleapis.com" then
-        if ~is_https then
-            url_err = "Insecure http:// scheme is prohibited for AI provider base URL (HTTPS required).";
-            return;
-        end
-        if port_str <> "" & port_num <> 443 then
-            url_err = "Disallowed custom port for Gemini AI provider base URL (expected default HTTPS port).";
-            return;
-        end
-        if path_part <> "/v1beta/models" & path_part <> "/v1/models" then
-            url_err = "Unexpected path in AI provider base URL (expected /v1beta/models or /v1/models).";
-            return;
-        end
-        base_u = "https://generativelanguage.googleapis.com" + path_part;
-        ok_url = %t;
-        is_loopback = %f;
-        return;
-    end
-
-    // Explicit test-only loopback opt-in
-    if host_l == "127.0.0.1" | host_l == "localhost" then
-        is_loopback = %t;
-        if ~allow_lb then
-            url_err = "Loopback AI provider base URL is disabled by default (requires explicit allow_loopback_base_url=%t test flag).";
-            return;
-        end
-        if port_str <> "" then
-            base_u = scheme_l + "://" + host_l + ":" + string(round(port_num)) + orig_path;
-        else
-            base_u = scheme_l + "://" + host_l + orig_path;
-        end
-        ok_url = %t;
-        return;
-    end
-
-    if ~is_https then
-        url_err = "Insecure http:// scheme is prohibited for remote AI provider base URL (HTTPS required).";
-    else
-        url_err = "Disallowed AI provider base URL host (expected https://generativelanguage.googleapis.com).";
-    end
+    if argn(2) >= 2 then allow_lb = allow_loopback; end
+    [base_u, ok_url, url_err, is_loopback] = sv_validate_base_url( ..
+        raw_url, "generativelanguage.googleapis.com", ["/v1beta/models", "/v1/models"], allow_lb, %f, ..
+        "AI provider base URL", "Gemini AI provider base URL");
 endfunction
 
 
