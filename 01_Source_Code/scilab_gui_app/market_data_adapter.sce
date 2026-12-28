@@ -618,12 +618,6 @@ function b64 = mda_base64_encode(s)
 endfunction
 
 
-function out_s = mda_replace_ci(haystack, needle, repl)
-    // Case-insensitive literal substring replacement (safe against regex metacharacters).
-    out_s = sv_replace_ci(haystack, needle, repl);
-endfunction
-
-
 function ustr = mda_b64_to_b64url(b64)
     ustr = sv_b64_to_b64url(b64);
 endfunction
@@ -714,27 +708,40 @@ function matched = mda_symbols_match(req_sym, resp_sym, req_exchange)
 endfunction
 
 
-function unfinished = mda_day_unfinished(iso_date, tz, now_sec)
-    // %t while the exchange is still trading on iso_date: its price is not a closing price yet.
-    // now_sec is UTC seconds. An unknown time zone gives %f.
-    // shortcut: half-day sessions count as open until the normal close; add a holiday calendar if that matters.
-    unfinished = %f;
+function [state, why] = mda_last_day_state(iso_date, exch, tz, fetched_sec)
+    // Was the price of iso_date a closing price when it was fetched (UTC seconds)?
+    //   "closed": yes.  "open": no.  "unknown": this app cannot tell; why says the reason, and the user is told.
+    // Known hours: NSE and BSE (15:30 in India), and the US exchanges listed below (16:00 in New York, with summer time).
+    // shortcut: no holiday or half-day calendar. A holiday has no price row, so it needs none. After an early close the
+    // day counts as open until the normal closing time. An evening session on a weekday (Diwali) is not recognised.
+    state = "unknown"; why = "its date could not be read";
     [y, m, d, ok] = parse_iso_date(iso_date);
     if ~ok then return; end
+    why = "the time of the fetch is not known";
+    now_sec = mda_to_double(fetched_sec);
+    if isnan(now_sec) | now_sec <= 0 then return; end
     day = datenum(y, m, d);
-    select tz
-    case "Asia/Kolkata" then
-        offset_h = 5.5; close_h = 15.5;
-    case "America/New_York" then
+    day_sec = (day - datenum(1970, 1, 1)) * 86400;
+    // True for every exchange: clocks on Earth run from 14 hours ahead of UTC to 12 hours behind it.
+    if now_sec < day_sec - 14 * 3600 then state = "open"; why = ""; return; end
+    if now_sec >= day_sec + 36 * 3600 then state = "closed"; why = ""; return; end
+
+    if or(exch == ["NSE" "BSE"]) then
+        own_tz = "Asia/Kolkata"; offset_h = 5.5; close_h = 15.5;
+    elseif or(exch == ["NASDAQ" "NYSE" "NYSE ARCA" "CBOE" "OTC"]) then
         // US summer time: second Sunday of March to first Sunday of November
+        own_tz = "America/New_York"; offset_h = -5; close_h = 16;
         dst_start = datenum(y, 3, 8) + modulo(8 - weekday(datenum(y, 3, 8)), 7);
         dst_end = datenum(y, 11, 1) + modulo(8 - weekday(datenum(y, 11, 1)), 7);
-        offset_h = -5; close_h = 16;
         if day >= dst_start & day < dst_end then offset_h = -4; end
     else
+        why = "this app does not know the trading hours of " + exch;
         return;
     end
-    unfinished = now_sec + offset_h * 3600 < (day - datenum(1970, 1, 1)) * 86400 + close_h * 3600;
+    if tz <> "" & tz <> own_tz then why = "the time zone " + tz + " does not belong to " + exch; return; end
+    if or(weekday(day) == [1 7]) then why = "it is a weekend session with its own hours"; return; end
+    why = "";
+    if now_sec + offset_h * 3600 < day_sec + close_h * 3600 then state = "open"; else state = "closed"; end
 endfunction
 
 
@@ -801,7 +808,7 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
     req_exch_u = convstr(stripblanks(requested_exchange), "u");
     meta_symbol = requested_symbol;
     meta_exchange = requested_exchange;
-    meta_timezone = "UTC";
+    meta_timezone = "";
     meta_currency = "USD";
 
     if enforce_symbol then
@@ -881,9 +888,11 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
         end
 
         dt_str = stripblanks(string(bar.datetime));
-        // If datetime contains time component (e.g. YYYY-MM-DD HH:MM:SS), take YYYY-MM-DD
-        if length(dt_str) >= 10 then
-            dt_str = part(dt_str, 1:10);
+        // A time of day after the date is dropped. With a UTC offset ("...T18:30:00Z") the date can be another day at the
+        // exchange, so such a row is counted as a bad date instead of being filed under the wrong day.
+        if length(dt_str) > 10 then
+            time_part = part(dt_str, 11:length(dt_str));
+            if isempty(strindex(time_part, ["Z" "z" "+" "-"])) then dt_str = part(dt_str, 1:10); end
         end
 
         [y, m, d, date_ok] = parse_iso_date(dt_str);
@@ -974,9 +983,17 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
 
     // Today's bar holds the latest price, not a close, until the exchange closes. A cached reply is judged by when it was fetched.
     as_of = getdate("s");
-    if isfield(res, "_cache_meta") && isfield(res._cache_meta, "retrieved_sec") then as_of = res._cache_meta.retrieved_sec; end
-    if mda_day_unfinished(dates_kept($), meta_timezone, as_of) then
-        warnings = [warnings; "Left out " + dates_kept($) + ": trading had not closed when the prices were fetched."];
+    if isfield(res, "_cache_meta") then
+        cached_sec = %nan;
+        if isfield(res._cache_meta, "retrieved_sec") then cached_sec = mda_to_double(res._cache_meta.retrieved_sec); end
+        if cached_sec > as_of + 60 then cached_sec = %nan; end // saved "in the future": one of the two clock readings is wrong
+        as_of = cached_sec;
+    end
+    [day_state, why] = mda_last_day_state(dates_kept($), convstr(meta_exchange, "u"), meta_timezone, as_of);
+    if day_state == "unknown" then
+        warnings = [warnings; "The price of " + dates_kept($) + " may not be a closing price: " + why + "."];
+    elseif day_state == "open" then
+        warnings = [warnings; "Left out " + dates_kept($) + ": the normal closing time had not passed when the prices were fetched."];
         n_kept = n_kept - 1; n_dropped = n_dropped + 1;
         dates_kept = dates_kept(1:n_kept); open_kept = open_kept(1:n_kept); high_kept = high_kept(1:n_kept);
         low_kept = low_kept(1:n_kept); close_kept = close_kept(1:n_kept); volume_kept = volume_kept(1:n_kept);
@@ -1042,6 +1059,7 @@ function data = mda_parse_timeseries_response(res, requested_symbol, requested_e
     data.exchange = meta_exchange;
     data.currency = meta_currency;
     data.timezone = meta_timezone;
+    if data.timezone == "" then data.timezone = "Not stated"; end
     data.attribution = "Data provided by Twelve Data (twelvedata.com)";
     data.source_mode = "LIVE_MARKET";
 

@@ -2,6 +2,15 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Live prices:** the app says when it cannot tell whether the last price is a closing price: an exchange whose hours it does not know, a weekend session, or a saved reply without a usable time. Before, such a price was used without a word.
+- **Live prices:** a row whose time carries a UTC offset is refused. Its date can be a different day at the exchange.
+- Data warnings after loading are shown in amber, not in the normal text colour.
+
+Known hours: NSE and BSE (15:30 in India); NASDAQ, NYSE, NYSE ARCA, CBOE and OTC (16:00 in New York, with summer time). There is no holiday or half-day calendar: after an early close, the day is left out until the normal closing time. An evening session on a weekday, such as Diwali trading, is not recognised.
+
 ## [3.1.4] - 2026-12-28
 
 ### Fixed
