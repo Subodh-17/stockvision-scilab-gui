@@ -23,6 +23,7 @@ catch
     APP_DIR = pwd() + filesep();
 end
 if APP_DIR == "" then APP_DIR = pwd() + filesep(); end
+exec(APP_DIR + "shared_utils.sce", -1);
 exec(APP_DIR + "model_engine.sce", -1);
 exec(APP_DIR + "market_data_adapter.sce", -1);
 exec(APP_DIR + "explanation_engine.sce", -1);

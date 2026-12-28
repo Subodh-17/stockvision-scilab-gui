@@ -24,6 +24,18 @@ catch
 end
 clear _mda_loaded_dir;
 
+// Ensure shared_utils.sce is available when market_data_adapter.sce is loaded standalone
+if ~exists("sv_validate_base_url") then
+    try
+        if typeof(MDA_SCRIPT_DIR) == "string" & MDA_SCRIPT_DIR <> "" & isfile(MDA_SCRIPT_DIR + "shared_utils.sce") then
+            exec(MDA_SCRIPT_DIR + "shared_utils.sce", -1);
+        elseif isfile(pwd() + filesep() + "shared_utils.sce") then
+            exec(pwd() + filesep() + "shared_utils.sce", -1);
+        end
+    catch
+    end
+end
+
 // Ensure parse_iso_date helper from model_engine.sce is available if loaded standalone
 if ~exists("parse_iso_date") then
     try
@@ -141,39 +153,7 @@ endfunction
 
 function out_s = mda_trim_key_edges(s)
     // Trims spaces, tabs, CR, LF, and one matching pair of enclosing quotes.
-    out_s = "";
-    if typeof(s) <> "string" | size(s, "*") <> 1 then return; end
-    codes = asciimat(s);
-    n = size(codes, "*");
-    if n == 0 then return; end
-    i1 = 1;
-    while i1 <= n & or(codes(i1) == [9, 10, 13, 32])
-        i1 = i1 + 1;
-    end
-    i2 = n;
-    while i2 >= i1 & or(codes(i2) == [9, 10, 13, 32])
-        i2 = i2 - 1;
-    end
-    if i1 > i2 then return; end
-    out_s = part(s, i1:i2);
-    if length(out_s) >= 2 then
-        c_first = part(out_s, 1);
-        c_last = part(out_s, length(out_s));
-        if (c_first == """" & c_last == """") | (c_first == "''" & c_last == "''") then
-            out_s = part(out_s, 2:length(out_s)-1);
-            codes2 = asciimat(out_s);
-            n2 = size(codes2, "*");
-            j1 = 1;
-            while j1 <= n2 & or(codes2(j1) == [9, 10, 13, 32])
-                j1 = j1 + 1;
-            end
-            j2 = n2;
-            while j2 >= j1 & or(codes2(j2) == [9, 10, 13, 32])
-                j2 = j2 - 1;
-            end
-            if j1 > j2 then out_s = ""; else out_s = part(out_s, j1:j2); end
-        end
-    end
+    out_s = sv_trim_key_edges(s);
 endfunction
 
 
@@ -624,187 +604,37 @@ endfunction
 
 function enc = mda_url_encode_token(s, lower_hex, encode_all_sym)
     // Percent-encodes ASCII tokens for credential redaction matching.
-    enc = "";
-    if typeof(s) <> "string" | size(s, "*") <> 1 | s == "" then return; end
     use_lower = %f;
     if argn(2) >= 2 & lower_hex then use_lower = %t; end
     all_sym = %f;
     if argn(2) >= 3 & encode_all_sym then all_sym = %t; end
-    hex_chars = "0123456789ABCDEF";
-    if use_lower then hex_chars = "0123456789abcdef"; end
-    codes = asciimat(s);
-    out = [];
-    for idx = 1:size(codes, "*")
-        b = modulo(codes(idx), 256);
-        is_alnum = (b >= 65 & b <= 90) | (b >= 97 & b <= 122) | (b >= 48 & b <= 57);
-        is_unres = is_alnum | (~all_sym & or(b == [45, 95, 46, 126]));
-        if is_unres then
-            out = [out, part(s, idx)];
-        else
-            hi = floor(b / 16) + 1;
-            lo = modulo(b, 16) + 1;
-            out = [out, "%" + part(hex_chars, hi) + part(hex_chars, lo)];
-        end
-    end
-    enc = strcat(out, "");
+    enc = sv_url_encode_token(s, use_lower, all_sym);
 endfunction
 
 
 function b64 = mda_base64_encode(s)
     // Pure Scilab RFC 4648 Base64 encoder on byte values (for log redaction checks).
-    b64 = "";
-    if typeof(s) <> "string" | size(s, "*") <> 1 | s == "" then return; end
-    alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    codes = asciimat(s);
-    n = size(codes, "*");
-    out = [];
-    idx = 1;
-    while idx <= n
-        b1 = modulo(codes(idx), 256);
-        has2 = (idx + 1 <= n);
-        has3 = (idx + 2 <= n);
-        b2 = 0; if has2 then b2 = modulo(codes(idx + 1), 256); end
-        b3 = 0; if has3 then b3 = modulo(codes(idx + 2), 256); end
-        triplet = b1 * 65536 + b2 * 256 + b3;
-        c1 = floor(triplet / 262144);
-        c2 = modulo(floor(triplet / 4096), 64);
-        c3 = modulo(floor(triplet / 64), 64);
-        c4 = modulo(triplet, 64);
-        out = [out, part(alpha, c1 + 1), part(alpha, c2 + 1)];
-        if has2 then out = [out, part(alpha, c3 + 1)]; else out = [out, "="]; end
-        if has3 then out = [out, part(alpha, c4 + 1)]; else out = [out, "="]; end
-        idx = idx + 3;
-    end
-    b64 = strcat(out, "");
+    b64 = sv_base64_encode(s);
 endfunction
 
 
 function out_s = mda_replace_ci(haystack, needle, repl)
     // Case-insensitive literal substring replacement (safe against regex metacharacters).
-    out_s = haystack;
-    if typeof(haystack) <> "string" | typeof(needle) <> "string" | needle == "" then return; end
-    nl = convstr(needle, "l");
-    nlen = length(nl);
-    if length(out_s) < nlen then return; end
-    hl = convstr(out_s, "l");
-    hits = strindex(hl, nl);
-    if isempty(hits) then return; end
-    res = [];
-    cursor = 1;
-    olen = length(out_s);
-    for hi = 1:size(hits, "*")
-        pos = hits(hi);
-        if pos < cursor then continue; end
-        if pos > cursor then
-            res = [res, part(out_s, cursor:pos-1)];
-        end
-        res = [res, repl];
-        cursor = pos + nlen;
-    end
-    if cursor <= olen then
-        res = [res, part(out_s, cursor:olen)];
-    end
-    out_s = strcat(res, "");
+    out_s = sv_replace_ci(haystack, needle, repl);
 endfunction
 
 
 function ustr = mda_b64_to_b64url(b64)
-    ustr = strsubst(strsubst(strsubst(b64, "+", "-"), "/", "_"), "=", "");
+    ustr = sv_b64_to_b64url(b64);
 endfunction
 
 
 function clean_msg = mda_sanitize_error(err_raw, api_key)
-    // Sanitizes error messages by masking API keys (exact & case-folded), single/double
-    // percent-encoded forms, JSON-escaped slashes, padded/unpadded Base64 & Base64url across
-    // all 3 byte alignments, >=8-char prefixes/suffixes, and auth headers before GUI/log output.
-    if typeof(err_raw) <> "string" then
-        clean_msg = string(err_raw);
+    // Delegates to shared sv_sanitize_error() in shared_utils.sce.
+    if argn(2) >= 2 then
+        clean_msg = sv_sanitize_error(err_raw, api_key);
     else
-        clean_msg = strcat(err_raw, " ");
-    end
-    clean_msg = stripblanks(clean_msg);
-
-    // 1. Mask explicit query param (raw or %3D-encoded) and auth header patterns case-insensitively
-    try
-        clean_msg = strsubst(clean_msg, "/(?i)apikey(%3d|=)[^& \t\r\n""'']+/", "apikey=***MASKED***", "r");
-        clean_msg = strsubst(clean_msg, "/(?i)api_key(%3d|=)[^& \t\r\n""'']+/", "api_key=***MASKED***", "r");
-        clean_msg = strsubst(clean_msg, "/(?i)authorization\s*:\s*[^\r\n]+/", "Authorization: ***MASKED***", "r");
-    catch
-        // In case regex engine throws on unexpected pattern
-    end
-
-    // 2. Mask raw key, case-folded, URL/double-URL encoded, JSON-escaped, Base64/Base64url alignments, and >=8-char prefixes/suffixes
-    if argn(2) >= 2 & typeof(api_key) == "string" & size(api_key, "*") == 1 then
-        key_trimmed = mda_trim_key_edges(api_key);
-        klen = length(key_trimmed);
-        if klen >= 4 & convstr(key_trimmed, "l") <> "demo" then
-            // Raw exact & case-insensitive (for length >= 6)
-            clean_msg = strsubst(clean_msg, key_trimmed, "***MASKED_API_KEY***");
-            if klen >= 6 then
-                clean_msg = mda_replace_ci(clean_msg, key_trimmed, "***MASKED_API_KEY***");
-            end
-
-            // JSON-escaped slash representation (\/)
-            if strindex(key_trimmed, "/") <> [] then
-                clean_msg = strsubst(clean_msg, strsubst(key_trimmed, "/", "\/"), "***MASKED_API_KEY***");
-            end
-
-            // Single & double percent-encoded forms
-            enc_candidates = [mda_url_encode_token(key_trimmed, %f, %f), ..
-                              mda_url_encode_token(key_trimmed, %t, %f), ..
-                              mda_url_encode_token(key_trimmed, %f, %t), ..
-                              mda_url_encode_token(key_trimmed, %t, %t)];
-            dbl_candidates = [];
-            for ei = 1:size(enc_candidates, "*")
-                ev = enc_candidates(ei);
-                if ev <> "" then
-                    dbl_candidates = [dbl_candidates, mda_url_encode_token(ev, %f, %f), mda_url_encode_token(ev, %t, %f)];
-                end
-            end
-            for enc_var = [enc_candidates, dbl_candidates]
-                if enc_var <> "" & enc_var <> key_trimmed then
-                    if length(enc_var) >= 6 then
-                        clean_msg = mda_replace_ci(clean_msg, enc_var, "***MASKED_API_KEY***");
-                    else
-                        clean_msg = strsubst(clean_msg, enc_var, "***MASKED_API_KEY***");
-                    end
-                end
-            end
-
-            // Base64 & Base64url across alignment 0 plus core interior triplets for offsets +1 and +2
-            b64_tokens = [];
-            b64_full = mda_base64_encode(key_trimmed);
-            if length(b64_full) >= 4 then
-                b64_tokens = [b64_tokens, b64_full, strsubst(b64_full, "=", ""), mda_b64_to_b64url(b64_full)];
-            end
-            for off_start = [2, 3]
-                if klen - off_start + 1 >= 6 then
-                    trip_bytes = 3 * floor((klen - off_start + 1) / 3);
-                    if trip_bytes >= 6 then
-                        core_b64 = mda_base64_encode(part(key_trimmed, off_start:(off_start + trip_bytes - 1)));
-                        if length(core_b64) >= 8 then
-                            b64_tokens = [b64_tokens, core_b64, mda_b64_to_b64url(core_b64)];
-                        end
-                    end
-                end
-            end
-            for bt = b64_tokens
-                if length(bt) >= 4 & strindex(clean_msg, bt) <> [] then
-                    clean_msg = strsubst(clean_msg, bt, "***MASKED_API_KEY***");
-                end
-            end
-
-            // Truncated prefixes and suffixes >= 8 chars (longest-first, case-insensitive)
-            if klen >= 8 then
-                max_frag = min(klen - 1, 128);
-                for flen = max_frag:-1:8
-                    pref = part(key_trimmed, 1:flen);
-                    clean_msg = mda_replace_ci(clean_msg, pref, "***MASKED_API_KEY***");
-                    suff = part(key_trimmed, (klen - flen + 1):klen);
-                    clean_msg = mda_replace_ci(clean_msg, suff, "***MASKED_API_KEY***");
-                end
-            end
-        end
+        clean_msg = sv_sanitize_error(err_raw);
     end
 endfunction
 
@@ -1201,154 +1031,12 @@ endfunction
 // ---------------------------------------------------------------------------
 
 function [base_u, ok_url, url_err, is_loopback] = mda_validate_base_url(raw_url, allow_loopback)
-    // Validates provider base_url strictly before cache reads or sending Authorization headers:
-    // - Rejects whitespace, control chars, non-ASCII (Unicode/homoglyphs), query (?), fragment (#),
-    //   userinfo (@), backslash (\), trailing dot hosts, and non-443 arbitrary ports.
-    // - Remote production origin must be exact https://api.twelvedata.com (default port or :443, root path only).
-    // - Loopback (127.0.0.1 / localhost with valid integer port 1..65535) is rejected unless allow_loopback == %t.
-    base_u = "";
-    ok_url = %f;
-    url_err = "";
-    is_loopback = %f;
-
+    // Delegates to shared sv_validate_base_url() in shared_utils.sce.
     allow_lb = %f;
-    if argn(2) >= 2 & typeof(allow_loopback) == "boolean" & size(allow_loopback, "*") == 1 then
-        allow_lb = allow_loopback;
-    end
-
-    if typeof(raw_url) <> "string" | size(raw_url, "*") <> 1 then
-        url_err = "Invalid market data base_url (expected string).";
-        return;
-    end
-    if raw_url == "" then
-        url_err = "Invalid market data base_url (empty).";
-        return;
-    end
-
-    raw_codes = asciimat(raw_url);
-    if or(raw_codes <= 32 | raw_codes >= 127) | ..
-       strindex(raw_url, "?") <> [] | strindex(raw_url, "#") <> [] | ..
-       strindex(raw_url, "@") <> [] | strindex(raw_url, "\") <> [] | ..
-       strindex(raw_url, ";") <> [] | strindex(raw_url, """") <> [] | strindex(raw_url, "''") <> [] then
-        url_err = "Invalid characters in market data base_url (whitespace, control, non-ASCII, @, ?, #, and \ are forbidden).";
-        return;
-    end
-
-    ul = convstr(raw_url, "l");
-    scheme_l = "";
-    rest = "";
-    is_https = %f;
-    if length(ul) > 8 & part(ul, 1:8) == "https://" then
-        is_https = %t;
-        scheme_l = "https";
-        rest = part(ul, 9:length(ul));
-    elseif length(ul) > 7 & part(ul, 1:7) == "http://" then
-        scheme_l = "http";
-        rest = part(ul, 8:length(ul));
-    else
-        url_err = "Unsupported scheme in market data base_url (HTTPS required).";
-        return;
-    end
-
-    slash_pos = strindex(rest, "/");
-    if isempty(slash_pos) then
-        authority = rest;
-        path_part = "";
-    else
-        authority = part(rest, 1:slash_pos(1)-1);
-        path_part = part(rest, slash_pos(1):length(rest));
-    end
-    if authority == "" then
-        url_err = "Missing hostname in market data base_url.";
-        return;
-    end
-
-    // Reject arbitrary paths (allow only empty path or single trailing "/")
-    if path_part <> "" & path_part <> "/" then
-        url_err = "Unexpected path in market data base_url (expected origin root only).";
-        return;
-    end
-
-    // Explicit host and integer port parsing
-    colon_pos = strindex(authority, ":");
-    host_l = authority;
-    port_str = "";
-    port_num = -1;
-    if ~isempty(colon_pos) then
-        if size(colon_pos, "*") > 1 then
-            url_err = "Invalid port syntax in market data base_url.";
-            return;
-        end
-        host_l = part(authority, 1:colon_pos(1)-1);
-        port_str = part(authority, colon_pos(1)+1:length(authority));
-        if port_str == "" | length(port_str) > 5 then
-            url_err = "Invalid port in market data base_url (expected digits 1-65535).";
-            return;
-        end
-        pcodes = asciimat(port_str);
-        if or(pcodes < 48 | pcodes > 57) then
-            url_err = "Malformed non-numeric port in market data base_url.";
-            return;
-        end
-        port_num = strtod(port_str);
-        if isnan(port_num) | isinf(port_num) | port_num < 1 | port_num > 65535 then
-            url_err = "Out-of-range port in market data base_url (expected 1-65535).";
-            return;
-        end
-    end
-
-    // Validate normalized ASCII host syntax and reject trailing/empty dots
-    if host_l == "" | part(host_l, 1) == "." | part(host_l, length(host_l)) == "." | strindex(host_l, "..") <> [] then
-        url_err = "Invalid hostname syntax in market data base_url.";
-        return;
-    end
-    hcodes = asciimat(host_l);
-    for hi = 1:size(hcodes, "*")
-        c = hcodes(hi);
-        is_ok_h = (c >= 97 & c <= 122) | (c >= 48 & c <= 57) | (c == 45) | (c == 46);
-        if ~is_ok_h then
-            url_err = "Invalid character in market data base_url hostname.";
-            return;
-        end
-    end
-
-    // Remote provider host allowlist
-    if host_l == "api.twelvedata.com" then
-        if ~is_https then
-            url_err = "Insecure http:// scheme is prohibited for remote market data base_url (HTTPS required).";
-            return;
-        end
-        if port_str <> "" & port_num <> 443 then
-            url_err = "Disallowed custom port for Twelve Data API base_url (expected default HTTPS port).";
-            return;
-        end
-        base_u = "https://api.twelvedata.com";
-        ok_url = %t;
-        is_loopback = %f;
-        return;
-    end
-
-    // Explicit test-only loopback opt-in
-    if host_l == "127.0.0.1" | host_l == "localhost" then
-        is_loopback = %t;
-        if ~allow_lb then
-            url_err = "Loopback market data base_url is disabled by default (requires explicit allow_loopback_base_url=%t test flag).";
-            return;
-        end
-        if port_str <> "" then
-            base_u = scheme_l + "://" + host_l + ":" + string(round(port_num));
-        else
-            base_u = scheme_l + "://" + host_l;
-        end
-        ok_url = %t;
-        return;
-    end
-
-    if ~is_https then
-        url_err = "Insecure http:// scheme is prohibited for remote market data base_url (HTTPS required).";
-    else
-        url_err = "Disallowed market data base_url host (expected https://api.twelvedata.com).";
-    end
+    if argn(2) >= 2 then allow_lb = allow_loopback; end
+    [base_u, ok_url, url_err, is_loopback] = sv_validate_base_url( ..
+        raw_url, "api.twelvedata.com", [""], allow_lb, %t, ..
+        "market data base_url", "Twelve Data API base_url");
 endfunction
 
 
