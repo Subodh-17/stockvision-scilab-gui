@@ -115,6 +115,7 @@ ck(~ok & ~has(app_state.data), "bad CSV: load fails cleanly with an error, no cr
 part_bad = TMPDIR + "/part_bad.csv"; pb = mgetl(app_state.dataset_files(3)); pb = pb(1:121); pb(9) = "2024-13-45,1,1,1,1,1"; mputl(pb, part_bad);
 use_custom_csv(part_bad);
 ck(strindex(get(gui.status, "string"), "Dropped 1 of 120 rows") <> [], "own CSV: the status bar keeps the dropped-row count after loading");
+ck(max(abs(get(gui.status, "foregroundcolor") - [0.71 0.33 0.04])) < 0.01, "own CSV: data warnings are shown in amber");
 // The explanation follows edited thresholds
 on_run_analysis();
 ck(app_state.signal.action == "NO SIGNAL" | (app_state.analysis.metrics.theil_u2 < 1 & app_state.analysis.wf_vs_naive < 1), "Run Analysis: a signal needs both the test and walk-forward");

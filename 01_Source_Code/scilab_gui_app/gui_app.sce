@@ -744,8 +744,9 @@ function set_loaded_status(why)
     // What the loader changed in the file stays in the message instead of being overwritten.
     global app_state
     w = app_state.data.warnings;
-    if size(w, 1) > 0 then why = why + " Loaded with warnings: " + strcat(w, " "); end
-    set_status(why, "info");
+    level = "info";
+    if size(w, 1) > 0 then why = why + " Loaded with warnings: " + strcat(w, " "); level = "warn"; end
+    set_status(why, level);
 endfunction
 
 

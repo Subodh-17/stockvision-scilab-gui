@@ -462,18 +462,59 @@ assert_equal_val(d_num_list.quality.date_gaps, 1, "mda_parse_timeseries_response
 ist = "Asia/Kolkata"; nyc = "America/New_York";
 utc_s = "function s = utc_s(y, m, d, h, mi), s = (datenum(y, m, d) - datenum(1970, 1, 1)) * 86400 + h * 3600 + mi * 60; endfunction";
 execstr(utc_s);
-assert_true(mda_day_unfinished("2025-02-20", ist, utc_s(2025, 2, 20, 9, 59)) & ~mda_day_unfinished("2025-02-20", ist, utc_s(2025, 2, 20, 10, 0)), "India: open until 15:30 local time");
-assert_true(mda_day_unfinished("2025-01-15", nyc, utc_s(2025, 1, 15, 20, 59)) & ~mda_day_unfinished("2025-01-15", nyc, utc_s(2025, 1, 15, 21, 0)), "New York in winter: open until 21:00 UTC");
-assert_true(mda_day_unfinished("2025-07-15", nyc, utc_s(2025, 7, 15, 19, 59)) & ~mda_day_unfinished("2025-07-15", nyc, utc_s(2025, 7, 15, 20, 0)), "New York in summer: open until 20:00 UTC");
-assert_true(mda_day_unfinished("2025-03-07", nyc, utc_s(2025, 3, 7, 20, 30)) & ~mda_day_unfinished("2025-03-10", nyc, utc_s(2025, 3, 10, 20, 30)), "New York: summer time starts on 9 March 2025");
-assert_true(mda_day_unfinished("2025-10-31", nyc, utc_s(2025, 10, 31, 19, 30)) & ~mda_day_unfinished("2025-10-31", nyc, utc_s(2025, 10, 31, 20, 30)) & mda_day_unfinished("2025-11-03", nyc, utc_s(2025, 11, 3, 20, 30)), "New York: summer time ends on 2 November 2025");
-assert_true(~mda_day_unfinished("2025-02-20", "UTC", utc_s(2025, 2, 20, 1, 0)), "Unknown exchange hours: the day is kept");
-live_payload = num_payload; live_payload.meta.exchange_timezone = ist;
+execstr("function r = st(d, exch, tz, t), r = mda_last_day_state(d, exch, tz, t); endfunction");
+execstr("function r = around(d, exch, tz, t), r = st(d, exch, tz, t - 60) == ""open"" & st(d, exch, tz, t) == ""closed""; endfunction"); // t = first closed moment
+for exch = ["NSE" "BSE"]
+    assert_true(around("2025-02-20", exch, ist, utc_s(2025, 2, 20, 10, 0)), exch + ": open until 15:30 in India, 10:00 UTC");
+    assert_true(around("2025-07-15", exch, ist, utc_s(2025, 7, 15, 10, 0)), exch + ": India has no summer time");
+end
+for exch = ["NASDAQ" "NYSE" "NYSE ARCA" "CBOE" "OTC"]
+    assert_true(around("2025-01-15", exch, nyc, utc_s(2025, 1, 15, 21, 0)), exch + " in winter: open until 21:00 UTC");
+    assert_true(around("2025-07-15", exch, nyc, utc_s(2025, 7, 15, 20, 0)), exch + " in summer: open until 20:00 UTC");
+end
+assert_true(around("2025-03-07", "NYSE", nyc, utc_s(2025, 3, 7, 21, 0)) & around("2025-03-10", "NYSE", nyc, utc_s(2025, 3, 10, 20, 0)), "New York: summer time starts on 9 March 2025");
+assert_true(around("2025-10-31", "NYSE", nyc, utc_s(2025, 10, 31, 20, 0)) & around("2025-11-03", "NYSE", nyc, utc_s(2025, 11, 3, 21, 0)), "New York: summer time ends on 2 November 2025");
+assert_true(around("2026-03-09", "NYSE", nyc, utc_s(2026, 3, 9, 20, 0)) & around("2026-11-02", "NYSE", nyc, utc_s(2026, 11, 2, 21, 0)), "New York: summer time of 2026 (8 March to 1 November)");
+// A weekend or holiday has no row of its own, so the last row is an earlier, finished day
+assert_true(st("2025-02-21", "NSE", ist, utc_s(2025, 2, 22, 5, 0)) == "closed" & st("2025-07-03", "NYSE", nyc, utc_s(2025, 7, 4, 15, 0)) == "closed", "Fetched on a Saturday or on 4 July: the last trading day is finished");
+// Early close at 13:00 New York (3 July 2025): counts as open until 16:00, then as closed
+assert_true(st("2025-07-03", "NYSE", nyc, utc_s(2025, 7, 3, 18, 0)) == "open" & st("2025-07-03", "NYSE", nyc, utc_s(2025, 7, 3, 20, 0)) == "closed", "Early close: the day is taken from the normal closing time on");
+// What the app cannot know is said, never guessed
+unk = list(list("2025-02-20", "LSE", "Europe/London", utc_s(2025, 2, 20, 18, 0), "trading hours of LSE"), ..
+           list("2025-02-20", "NSE", nyc, utc_s(2025, 2, 20, 18, 0), "does not belong to NSE"), ..
+           list("2025-02-01", "NSE", ist, utc_s(2025, 2, 1, 11, 0), "weekend session"), ..
+           list("2025-02-20", "NSE", ist, %nan, "time of the fetch"), list("2025-02-20", "NSE", ist, "soon", "time of the fetch"), ..
+           list("2025-02-20", "NSE", ist, [1 2], "time of the fetch"), list("20 Feb", "NSE", ist, utc_s(2025, 2, 20, 11, 0), "date"));
+for ui = 1:size(unk)
+    [u_state, u_why] = mda_last_day_state(unk(ui)(1), unk(ui)(2), unk(ui)(3), unk(ui)(4));
+    assert_true(u_state == "unknown" & strindex(u_why, unk(ui)(5)) <> [], "Unknown is reported with its reason: " + unk(ui)(5));
+end
+assert_true(st("2025-02-20", "LSE", "Europe/London", utc_s(2025, 2, 21, 12, 0)) == "closed" & st("2025-02-20", "LSE", "", utc_s(2025, 2, 19, 9, 0)) == "open", "Any exchange: a date that is over everywhere is closed, one that has not begun is open");
+assert_true(around("2025-02-20", "NSE", "", utc_s(2025, 2, 20, 10, 0)), "No time zone in the reply: the exchange decides");
+live_payload = num_payload; live_payload.meta.exchange_timezone = ist; live_payload.meta.exchange = "NSE";
 live_payload.values($+1) = struct("datetime", "2025-02-21", "open", 120, "high", 122, "low", 119, "close", 121, "volume", 5000);
 live_payload._cache_meta = struct("retrieved_sec", utc_s(2025, 2, 21, 6, 0));
-d_open = mda_parse_timeseries_response(live_payload, "TESTNUM", "NASDAQ", %t);
+d_open = mda_parse_timeseries_response(live_payload, "TESTNUM", "NSE", %t);
 live_payload._cache_meta.retrieved_sec = utc_s(2025, 2, 21, 12, 0);
-d_closed = mda_parse_timeseries_response(live_payload, "TESTNUM", "NASDAQ", %t);
+d_closed = mda_parse_timeseries_response(live_payload, "TESTNUM", "NSE", %t);
+assert_true(size(d_closed.warnings, 1) == size(d_open.warnings, 1) - 1, "After the close nothing is said about the last day");
+// A saved reply without a usable time, or from "the future", cannot be judged: the user is told
+for bad_sec = list(%nan, "x", getdate("s") + 86400)
+    live_payload._cache_meta.retrieved_sec = bad_sec;
+    d_bad = mda_parse_timeseries_response(live_payload, "TESTNUM", "NSE", %t);
+    assert_true(d_bad.n == 31 & strindex(strcat(d_bad.warnings, " "), "2025-02-21 may not be a closing price") <> [], "A saved reply with an unusable fetch time keeps the day, with a warning");
+end
+live_payload._cache_meta.retrieved_sec = utc_s(2025, 2, 21, 17, 0);
+live_payload.meta.exchange = "LSE"; live_payload.meta.exchange_timezone = "Europe/London";
+d_lse = mda_parse_timeseries_response(live_payload, "TESTNUM", "LSE", %t);
+assert_true(d_lse.n == 31 & strindex(strcat(d_lse.warnings, " "), "does not know the trading hours of LSE") <> [], "An exchange without known hours is named in the data warnings");
+// Times with a UTC offset can belong to another day at the exchange: refused, not filed under the wrong date
+tz_payload = num_payload;
+tz_payload.values($+1) = struct("datetime", "2025-02-20T18:30:00Z", "open", 120, "high", 122, "low", 119, "close", 121, "volume", 5000);
+tz_payload.values($+1) = struct("datetime", "2025-02-21T00:00:00+05:30", "open", 120, "high", 122, "low", 119, "close", 121, "volume", 5000);
+tz_payload.values($+1) = struct("datetime", "2025-02-24 00:00:00", "open", 120, "high", 122, "low", 119, "close", 121, "volume", 5000);
+d_tz = mda_parse_timeseries_response(tz_payload, "TESTNUM", "NASDAQ", %f);
+assert_true(d_tz.n == 31 & d_tz.quality.bad_dates == 2 & d_tz.quality.date_last == "2025-02-24", "Offset times are refused, plain local times are read");
 assert_true(d_open.n == 30 & d_open.quality.date_last == "2025-02-20" & d_open.quality.dropped == 1 & strindex(strcat(d_open.warnings, " "), "Left out 2025-02-21") <> [], "A reply fetched during trading loses its last day, with a warning");
 assert_true(d_closed.n == 31 & d_closed.quality.date_last == "2025-02-21" & d_closed.quality.dropped == 0, "A reply fetched after the close keeps its last day");
 
