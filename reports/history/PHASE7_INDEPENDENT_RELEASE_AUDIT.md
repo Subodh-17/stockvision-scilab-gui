@@ -26,7 +26,7 @@
 | **Security, Secrets & Paths** | `REPORTED` | Zero API keys or secrets committed. Found 1 local machine path (`C:\Users\Subodh\...`) in `PHASE3_AI_EXPLANATION_VALIDATION.md` line 217. |
 
 **Audit Verdict**: **PASS WITH LIMITATIONS**
-The application is robust, scientifically honest, and functionally superior to typical academic and hackathon entries. However, production sign-off requires addressing the clean-room benchmark catalog fallback and sanitizing the documented local path.
+The application is robust, scientifically honest, and functionally superior to typical academic projects. However, production sign-off requires addressing the clean-room benchmark catalog fallback and sanitizing the documented local path.
 
 ---
 

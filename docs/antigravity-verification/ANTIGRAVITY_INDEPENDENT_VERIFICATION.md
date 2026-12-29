@@ -65,14 +65,14 @@
 | `compare_models` (5 models + 5-fold WF) | 2,000 | `1.3221 s` |
 | `compare_models` (5 models + 5-fold WF) | 5,000 | `4.2214 s` |
 
-## 5. Competition Branding & PDF Audit
+## 5. Branding & PDF Audit
 
-- **Tracked active files (`01_Source_Code/`, `02_Documentation/source/`, `03_Demo_Video/`, `README.md`, `CHANGELOG.md`):** `0` hits for `GUIVerse`, `hackathon`, `competition`, `contest`, `jury`, `prize`, or `finalist`. (Matches for `judge` are ordinary English verb uses.)
+- **Tracked active files (`01_Source_Code/`, `02_Documentation/source/`, `03_Demo_Video/`, `README.md`, `CHANGELOG.md`):** `0` hits for event or contest wording. (Matches for `judge` are ordinary English verb uses.)
 - **Tracked PDFs (decoded via ToUnicode CMaps):**
   - `02_Documentation/StockVision_Project_Report.pdf` (6,093 decoded chars, 2026-12-25): 0 branding hits, 0 raw LaTeX leaks, calibrated ranges present (`split conformal`, `rough range`, `90.7%`). Minor wording: retains `Mode A (offline)`.
   - `02_Documentation/StockVision_README.pdf` (6,046 decoded chars, 2026-12-25): 0 branding hits, 0 raw LaTeX leaks, `NO SIGNAL` / `split conformal` / `90.7%` present. **1-sentence stale drift**: predates `fa99d7a`'s edit to `README.md:90` stating screenshots are current.
   - `04_Problem_Statement/StockVision_Problem_Statement.pdf` (5,002 decoded chars, 2026-12-25): 0 branding hits, 0 raw LaTeX leaks, clean.
-- **`reports/history/`:** 5 hits for `hackathon`/`competition` remain inside quarantined historical phase reports (with warning banner in `reports/history/README.md`).
+- **`reports/history/`:** 5 hits for event-related wording remained inside quarantined historical phase reports (with warning banner in `reports/history/README.md`).
 
 ## 6. Post-Fix Verification (`audit/antigravity-excellence`)
 

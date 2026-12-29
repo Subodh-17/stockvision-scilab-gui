@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)][string]$OutPath,
-    [string]$TitleMatch = "StockVision V3 -- Quantitative",
+    [string]$TitleMatch = "StockVision V3 -- Stock",
     [int]$TimeoutMs = 15000
 )
 

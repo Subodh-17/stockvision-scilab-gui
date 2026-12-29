@@ -1,10 +1,9 @@
 // ============================================================================
 // gui_app.sce -- StockVision: unified stock analysis & prediction dashboard.
 //
-// One Scilab figure holds everything: controls, three embedded charts
-// (price/forecast, model comparison, backtest equity) and the text panels
-// (data quality, results, comparison, walk-forward, backtest, assumptions).
-// Nothing opens in a separate window.
+// One Scilab figure holds everything: the controls on the left and three views
+// on the right (Forecast, Compare Models, Backtest), each with its own chart and
+// text panels. Nothing opens in a separate window.
 //
 // Run from this folder:  exec("gui_app.sce", -1);
 // All modelling lives in model_engine.sce; this file only builds widgets,
@@ -65,22 +64,19 @@ app_state.signal = [];
 app_state.cmp = [];          // compare_models result (all models + walk-forward)
 app_state.bt = [];           // run_backtest result for the analysed model
 app_state.show_ma = %t;
-app_state.info_tab = "dq";   // top-right panel: "dq", "asm", "interp", or "ai"
+app_state.page = "forecast"; // visible view: "forecast", "compare" or "backtest"
+app_state.info_tab = "dq";   // panel in the Forecast view: "dq", "asm", "interp", or "ai"
 app_state.info_dq = ""; app_state.info_asm = ""; app_state.info_interp = "";
 app_state.info_ai = ["No analysis yet.", " ", "1. Pick a dataset and model.", "2. Click Run Analysis.", "3. Click Explain Forecast or open the Explanation tab."];
 app_state.ai_mode = "offline";
 app_state.ai_explanation = [];
 
-// Palette -- Executive Financial Analytics Light Theme
-GUI_BG = [0.94 0.95 0.97];              // Soft neutral dashboard canvas
-GUI_HEAD = [0.08 0.16 0.30];            // Corporate navy header (#14294d)
-GUI_SECTION_HEAD = [0.12 0.22 0.38];    // Card section header navy (#1f3861)
-GUI_WHITE = [1 1 1];                    // Pure white card background
+// Palette
+GUI_BG = [0.94 0.95 0.97];              // Window background
+GUI_HEAD = [0.08 0.16 0.30];            // Navy: title band, headings, main button
 GUI_STRIP_BG = [0.90 0.93 0.98];        // KPI summary strip background (#e6edf9)
 GUI_STRIP_FG = [0.06 0.16 0.36];        // KPI strip navy text (#0f295c)
 GUI_STATUS_BG = [0.86 0.89 0.93];       // Status bar light slate (#dce3ed)
-GUI_TAB_ACT = [1 1 1];                  // Active tab pure white
-GUI_TAB_INACT = [0.86 0.89 0.93];       // Inactive tab soft slate
 
 
 // ---------------------------------------------------------------------------
@@ -182,7 +178,34 @@ function out = to_html_lines(lines)
 endfunction
 
 
+function out = wrap_lines(lines, width)
+    // Breaks long rows between words. Rows of the form "Label:   text" continue
+    // under their text, other rows under their own first word.
+    out = [];
+    for k = 1:size(lines, "*")
+        s = lines(k);
+        body = stripblanks(s);
+        n_pad = strindex(s, part(body, 1));
+        if body == "" then n_pad = 1; end
+        [a, b] = regexp(s, "/^[^:]{1,20}:\s{2,}/", "o");
+        if ~isempty(b) then n_pad = b + 1; end
+        pad = blanks(min(n_pad(1), 24) - 1);
+        while length(s) > width
+            cut = strindex(part(s, 1:width + 1), " ");
+            cut = cut(cut > length(pad) + 1);
+            if isempty(cut) then break; end
+            out = [out; part(s, 1:cut($) - 1)];
+            s = pad + stripblanks(part(s, cut($) + 1:length(s)));
+        end
+        out = [out; s];
+    end
+endfunction
+
+
 function set_list(h, lines)
+    global gui
+    if h == gui.lb_res then lines = wrap_lines(lines, gui.wrap_at(1)); end
+    if h == gui.lb_info then lines = wrap_lines(lines, gui.wrap_at(2)); end
     set(h, "string", to_html_lines(lines));
     set(h, "value", []);
 endfunction
@@ -342,7 +365,7 @@ function draw_main_chart()
     if ~has(app_state.analysis) then
         clear_axes(ax, gui.ph_main, "No analysis yet - click Run Analysis");
         set(gui.key_main, "string", "");
-        set(gui.head_main, "string", "  PRICE & PREDICTION");
+        set(gui.head_main, "string", "  Price and forecast");
         return
     end
     r = app_state.analysis; d = app_state.data; n = d.n;
@@ -383,16 +406,16 @@ function draw_main_chart()
     ax.data_bounds = [vis_lo, ylo; n + 4, yhi];
     ax.tight_limits = "on";
     set_date_ticks(ax, d.dates, vis_lo, n);
-    ax.margins = [0.08, 0.03, 0.05, 0.28];
-    ax.title.text = r.name + ": actual vs predicted (test window + equal training context)";
+    ax.margins = [0.07, 0.03, 0.09, 0.17];
+    ax.title.text = "Test window, with as many training days before it";
     ax.title.font_size = 3;
-    ax.font_size = 2;
+    ax.font_size = 3;
     cur_unit = "USD";
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
     ax.y_label.text = "Price (" + cur_unit + ")"; ax.x_label.text = "Date (yy-mm-dd)";
-    ax.x_label.font_size = 2; ax.y_label.font_size = 2;
+    ax.x_label.font_size = 3; ax.y_label.font_size = 3;
     set(gui.key_main, "string", main_key_html(app_state.show_ma, r));
-    set(gui.head_main, "string", "  PRICE & PREDICTION -- " + r.name);
+    set(gui.head_main, "string", "  Price and forecast: " + r.name);
 endfunction
 
 
@@ -415,7 +438,7 @@ function draw_comparison_chart()
     ymax = max(max(vals) * 1.55, 1e-6);
     ax.data_bounds = [0.4, 0; nm + 0.6, ymax];
     ax.tight_limits = "on";
-    ax.font_size = 2;
+    ax.font_size = 3;
     ax.x_ticks = tlist(["ticks", "locations", "labels"], (1:nm)', lab(:));
     for i = 1:nm
         y1 = vals(i, 1) + ymax * 0.018;
@@ -428,15 +451,15 @@ function draw_comparison_chart()
             end
         end
         xstring(i - 0.36, y1, msprintf("%.2f", vals(i, 1)));
-        t = gce(); t.font_size = 2;
+        t = gce(); t.font_size = 3;
         xstring(i + 0.02, y2, msprintf("%.2f", vals(i, 2)));
-        t = gce(); t.font_size = 2;
+        t = gce(); t.font_size = 3;
     end
-    ax.margins = [0.12, 0.06, 0.04, 0.19];
+    ax.margins = [0.15, 0.05, 0.10, 0.12];
     ax.title.text = "RMSE by model (lower is better)"; ax.title.font_size = 3;
-    lg = legend(["Test window", "Walk-forward mean"], "in_upper_left"); lg.font_size = 2;
+    lg = legend(["Test window", "Walk-forward mean"], "in_upper_left"); lg.font_size = 3;
     ax.y_label.text = "RMSE"; ax.x_label.text = "";
-    ax.y_label.font_size = 2;
+    ax.y_label.font_size = 3;
 endfunction
 
 
@@ -474,7 +497,7 @@ function draw_equity_chart()
     span = max(allv) - min(allv) + 1e-9;
     ax.data_bounds = [1, min(allv) - 0.08 * span; n, max(allv) + 0.08 * span];
     ax.tight_limits = "on";
-    ax.font_size = 2;
+    ax.font_size = 3;
     eq_idx = unique(round(linspace(1, n, 4)));
     eq_idx = eq_idx(eq_idx >= 1 & eq_idx <= size(d.dates(r.test_idx), 1));
     eq_dates = d.dates(r.test_idx);
@@ -483,9 +506,9 @@ function draw_equity_chart()
     cur_unit = "USD";
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
     ax.y_label.text = "Value (" + cur_unit + ")"; ax.x_label.text = "";
-    ax.y_label.font_size = 2;
+    ax.y_label.font_size = 3;
     set(gui.key_eq, "string", key + "</html>");
-    ax.margins = [0.17, 0.06, 0.05, 0.20];
+    ax.margins = [0.12, 0.04, 0.08, 0.10];
 endfunction
 
 
@@ -506,44 +529,80 @@ function a = current_assumptions()
 endfunction
 
 
+function mark_active_tab(tabs, active)
+    global GUI_HEAD
+    for t = tabs
+        set(t, "fontweight", "normal", "backgroundcolor", [0.86 0.89 0.93], "foregroundcolor", [0.27 0.32 0.40]);
+    end
+    set(active, "fontweight", "bold", "backgroundcolor", GUI_HEAD, "foregroundcolor", [1 1 1]);
+endfunction
+
+
+function show_page(name)
+    // Shows one view of the right-hand side and hides the other two. Every
+    // panel keeps its content, so switching never recalculates anything.
+    global gui app_state
+    app_state.page = name;
+    names = ["forecast", "compare", "backtest"];
+    filled = [has(app_state.analysis), has(app_state.cmp), has(app_state.bt)];
+    for k = 1:3
+        on = names(k) == name;
+        for w = gui.pages(k), set(w, "visible", tf_str(on)); end
+        gui.charts(k).visible = tf_str(on & filled(k));
+        ph = gui.placeholders(k);
+        set(ph(1), "visible", tf_str(on & ~filled(k)));
+        set(ph(2), "visible", tf_str(on & ~filled(k)));
+    end
+    mark_active_tab(gui.page_tabs, gui.page_tabs(find(names == name)));
+endfunction
+
+
+function print_charts(target)
+    // The PDF holds all three charts, whichever view is open.
+    global gui app_state
+    page = app_state.page;
+    filled = [has(app_state.analysis), has(app_state.cmp), has(app_state.bt)];
+    boxes = [0.02 0.03 0.96 0.44; 0.02 0.52 0.46 0.44; 0.52 0.52 0.46 0.44];
+    keys = ["Price: training (grey), actual (black), predicted (red), 20-day average (blue), next day (orange)"; ..
+            "RMSE by model (lower is better)"; "Portfolio value: strategy (green), buy and hold (grey)"];
+    kept = list(); titles = ["", "", ""];
+    for k = 1:3
+        kept($ + 1) = gui.charts(k).axes_bounds;
+        gui.charts(k).axes_bounds = boxes(k, :);
+        titles(k) = gui.charts(k).title.text;
+        if filled(k) then gui.charts(k).title.text = keys(k); end
+        gui.charts(k).visible = tf_str(filled(k));
+    end
+    err = "";
+    try
+        xs2pdf(gui.fig, target);
+    catch
+        err = lasterror();
+    end
+    for k = 1:3, gui.charts(k).axes_bounds = kept(k); gui.charts(k).title.text = titles(k); end
+    show_page(page);
+    if err <> "" then error(err); end
+endfunction
+
+
 function show_info_tab(name)
-    // Top-right panel shows data quality, assumptions, interpretation or explanation.
-    global gui app_state GUI_TAB_ACT GUI_TAB_INACT
+    // Forecast view: data quality, assumptions, interpretation or explanation.
+    global gui app_state
     app_state.info_tab = name;
-    TAB_ACT_BG = [1 1 1];
-    TAB_ACT_FG = [0.08 0.16 0.30];
-    TAB_INACT_BG = [0.86 0.89 0.93];
-    TAB_INACT_FG = [0.35 0.40 0.48];
     if name == "asm" then
-        set_list(gui.lb_info, app_state.info_asm);
-        set(gui.tab_asm, "fontweight", "bold", "backgroundcolor", TAB_ACT_BG, "foregroundcolor", TAB_ACT_FG);
-        set(gui.tab_dq, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
-        set(gui.tab_interp, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
-        set(gui.tab_ai, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
+        set_list(gui.lb_info, app_state.info_asm); active = gui.tab_asm;
     elseif name == "interp" then
-        set_list(gui.lb_info, app_state.info_interp);
-        set(gui.tab_interp, "fontweight", "bold", "backgroundcolor", TAB_ACT_BG, "foregroundcolor", TAB_ACT_FG);
-        set(gui.tab_dq, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
-        set(gui.tab_asm, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
-        set(gui.tab_ai, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
+        set_list(gui.lb_info, app_state.info_interp); active = gui.tab_interp;
     elseif name == "ai" | name == "insights" then
         if size(app_state.info_ai, "*") <= 1 & has(app_state.analysis) then
             refresh_ai_insights();
         end
-        set_list(gui.lb_info, app_state.info_ai);
-        set(gui.tab_ai, "fontweight", "bold", "backgroundcolor", TAB_ACT_BG, "foregroundcolor", TAB_ACT_FG);
-        set(gui.tab_dq, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
-        set(gui.tab_asm, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
-        set(gui.tab_interp, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
+        set_list(gui.lb_info, app_state.info_ai); active = gui.tab_ai;
     else
-        name = "dq";
         app_state.info_tab = "dq";
-        set_list(gui.lb_info, app_state.info_dq);
-        set(gui.tab_dq, "fontweight", "bold", "backgroundcolor", TAB_ACT_BG, "foregroundcolor", TAB_ACT_FG);
-        set(gui.tab_asm, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
-        set(gui.tab_interp, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
-        set(gui.tab_ai, "fontweight", "normal", "backgroundcolor", TAB_INACT_BG, "foregroundcolor", TAB_INACT_FG);
+        set_list(gui.lb_info, app_state.info_dq); active = gui.tab_dq;
     end
+    mark_active_tab(list(gui.tab_dq, gui.tab_asm, gui.tab_interp, gui.tab_ai), active);
 endfunction
 
 
@@ -647,7 +706,7 @@ function refresh_comparison()
     if ~has(app_state.cmp) then
         set_list(gui.lb_cmp, ["No comparison yet.", " ", "Click Compare Models to evaluate Naive, LR, AR, ES, and Ridge", ..
                               "on the same data, split and test window."]);
-        set_list(gui.lb_wf, ["No walk-forward validation yet.", " ", "Click Walk Forward Validation (or Compare Models)."]);
+        set_list(gui.lb_wf, ["No walk-forward validation yet.", " ", "Click Walk-Forward Validation (or Compare Models)."]);
     else
         c = app_state.cmp;
         set_list(gui.lb_cmp, [format_comparison(c); " "; format_ranking(c)]);
@@ -669,11 +728,12 @@ endfunction
 
 
 function refresh_all()
-    global gui
+    global gui app_state
     refresh_dq(); refresh_assumptions(); refresh_interpretation(); refresh_ai_insights();
     refresh_results(); refresh_comparison(); refresh_backtest();
     gui.fig.immediate_drawing = "off";
     draw_main_chart(); draw_comparison_chart(); draw_equity_chart();
+    show_page(app_state.page);
     gui.fig.immediate_drawing = "on";
     set_button_states();
 endfunction
@@ -1015,6 +1075,7 @@ function on_ma_toggled()
     global gui app_state
     app_state.show_ma = (get(gui.cb_ma, "value") == 1);
     draw_main_chart();
+    show_page("forecast");
 endfunction
 
 
@@ -1094,7 +1155,8 @@ function on_run_analysis()
     end
     app_state.analysis = r; app_state.naive = nv; app_state.bt = [];
     app_state.signal = make_signal(r, p);
-    set_status("Updating dashboard...");
+    set_status("Updating the charts...");
+    app_state.page = "forecast";
     refresh_all();
     set_status("Analysis complete.", "ok");
 endfunction
@@ -1157,11 +1219,13 @@ function on_compare()
         show_dialog("Comparison error", err, "error");
         return
     end
-    set_status("Updating dashboard...");
+    set_status("Updating the charts...");
+    app_state.page = "compare";
     refresh_all();
     rk = app_state.cmp.rank;
-    msg = "Comparison complete. Best StockVision model: " + app_state.cmp.labels(rk.best_idx);
-    if rk.naive_rank_pos == 1 then msg = msg + " (naive baseline ranks first overall)"; end
+    msg = "Comparison complete. ";
+    if rk.naive_rank_pos == 1 then msg = msg + "The naive baseline ranks first. "; end
+    msg = msg + "Best StockVision model: " + app_state.cmp.labels(rk.best_idx);
     if adopt_warn <> "" then
         set_status(msg + ". " + adopt_warn, "warn");
     else
@@ -1184,6 +1248,7 @@ function on_walk_forward()
         show_dialog("Walk-forward error", err, "error");
         return
     end
+    app_state.page = "compare";
     refresh_all();
     wf = app_state.cmp.wf;
     msg = "Walk-forward validation complete: " + string(wf.n_used) + " fold(s)";
@@ -1211,7 +1276,8 @@ function on_run_backtest()
         show_dialog("Backtest error", err, "error");
         return
     end
-    set_status("Updating dashboard...");
+    set_status("Updating the charts...");
+    app_state.page = "backtest";
     refresh_all();
     show_info_tab("asm");
     set_status("Backtest complete.", "ok");
@@ -1269,6 +1335,7 @@ function on_explain()
         app_state.info_ai = lines;
         app_state.ai_explanation = lines;
         show_info_tab("ai");
+        show_page("forecast");
         if used_mode == "AI_GEMINI_LIVE" | used_mode == "AI_GEMINI_MOCK" then
             base_msg = "Forecast explanation generated via Google Gemini AI Assistant.";
             base_kind = "ok";
@@ -1331,7 +1398,7 @@ function msg = export_to(path)
         export_results_csv(target, rep);
         msg = "Exported CSV: " + target;
     case ".pdf" then
-        xs2pdf(gui.fig, target);
+        print_charts(target);
         msg = "Exported dashboard charts (PDF): " + target;
     else
         error("Unsupported export type [" + ext + "] -- use .txt, .csv or .pdf.");
@@ -1380,7 +1447,7 @@ endfunction
 
 
 function on_about()
-    show_dialog("About StockVision V3", ["StockVision V3 -- Quantitative Research & Forecasting Terminal (Scilab)."; ..
+    show_dialog("About StockVision V3", ["StockVision V3 -- Stock Forecasting and Backtesting (Scilab)."; ..
         "5-model shared-window suite: Linear Regression, Ridge Regression (L2),"; ..
         "AR(p) time-series, and Holt exponential smoothing vs Naive baseline."; ..
         "Includes expanding-window walk-forward CV and backtest vs buy & hold"; ..
@@ -1448,7 +1515,7 @@ endfunction
 // Layout: all positions are normalized (origin bottom-left) so the dashboard
 // scales with the window.
 // ---------------------------------------------------------------------------
-HEAD_H = 0.028;
+HEAD_H = 0.032;
 
 function h = mk_text(str, x, y, w, hh, bold, align)
     global gui GUI_BG
@@ -1461,12 +1528,20 @@ endfunction
 
 
 function h = mk_head(str, x, y, w)
-    // Dark section heading bar whose top edge is at y + HEAD_H.
+    // Section heading whose top edge is at y + HEAD_H.
     global gui GUI_HEAD HEAD_H
     h = uicontrol(gui.fig, "style", "text", "string", "  " + str, "units", "normalized", ..
-                  "position", [x y w HEAD_H], "backgroundcolor", GUI_HEAD, ..
-                  "foregroundcolor", [1 1 1], "fontweight", "bold", "fontsize", 14, ..
+                  "position", [x y w HEAD_H], "backgroundcolor", [1 1 1], ..
+                  "foregroundcolor", GUI_HEAD, "fontweight", "bold", "fontsize", 15, ..
                   "fontname", "Segoe UI", "horizontalalignment", "left");
+endfunction
+
+
+function h = mk_side_head(str, x, y, w)
+    // Heading in the control column: same type, no panel behind it.
+    global GUI_BG
+    h = mk_head(str, x, y, w);
+    set(h, "string", str); set(h, "backgroundcolor", GUI_BG);
 endfunction
 
 
@@ -1483,7 +1558,7 @@ function h = mk_button(str, x, y, w, cb, tip, hh)
     global gui
     if argn(2) < 7 then hh = 0.034; end
     h = uicontrol(gui.fig, "style", "pushbutton", "string", str, "units", "normalized", ..
-                  "position", [x y w hh], "fontsize", 11, "fontweight", "bold", ..
+                  "position", [x y w hh], "fontsize", 12, "fontweight", "bold", ..
                   "fontname", "Segoe UI", "callback", cb, "tooltipstring", tip);
 endfunction
 
@@ -1494,7 +1569,7 @@ function [lb, hd] = mk_list_panel(title, x, y, w, hh)
     hd = mk_head(title, x, y + hh - HEAD_H, w);
     lb = uicontrol(gui.fig, "style", "listbox", "units", "normalized", ..
                    "position", [x y w hh - HEAD_H], "backgroundcolor", [1 1 1], ..
-                   "fontname", "Monospaced", "fontsize", 9.5);
+                   "fontname", "Monospaced", "fontsize", 13);
 endfunction
 
 
@@ -1508,9 +1583,10 @@ endfunction
 // --- figure -----------------------------------------------------------------
 scr = get(0, "screensize_px");
 fig_w = min(1500, scr(3) - 20); fig_h = min(980, scr(4) - 60);
-gui.fig = figure("figure_name", "StockVision V3 -- Quantitative Research & Forecasting Terminal (Scilab)", ..
+gui.fig = figure("figure_name", "StockVision V3 -- Stock Forecasting and Backtesting", ..
                  "position", [5, 5, fig_w, fig_h], "dockable", "off");
 gui.fig.background = color(240, 242, 247);
+gui.wrap_at = max(40, floor(fig_w * [0.350 0.432] / 8) - 4);   // rows in the results and information panels; a character is 8 px wide
 toolbar(gui.fig.figure_id, "off");
 for nm = ["File", "Tools", "Edit", "?"]
     delmenu(gui.fig.figure_id, nm);
@@ -1536,18 +1612,18 @@ uimenu(m_help, "label", "Model Info", "callback", "on_model_info()");
 uimenu(m_help, "label", "About", "callback", "on_about()");
 
 // --- title band ---------------------------------------------------------------
-gui.title = uicontrol(gui.fig, "style", "text", "string", "  STOCKVISION V3", "units", "normalized", ..
-    "position", [0 0.942 0.22 0.058], "backgroundcolor", GUI_HEAD, "foregroundcolor", [1 1 1], ..
+gui.title = uicontrol(gui.fig, "style", "text", "string", "  StockVision", "units", "normalized", ..
+    "position", [0 0.942 0.204 0.058], "backgroundcolor", GUI_HEAD, "foregroundcolor", [1 1 1], ..
     "fontsize", 24, "fontweight", "bold", "fontname", "Segoe UI", "horizontalalignment", "left");
 gui.subtitle = uicontrol(gui.fig, "style", "text", "units", "normalized", ..
-    "string", "Quantitative Research & Forecasting Terminal  |  LR, Ridge (L2), AR & Holt Exp. Smoothing vs Naive Baseline  |  Scilab 2026", ..
-    "position", [0.22 0.942 0.78 0.058], "backgroundcolor", GUI_HEAD, "foregroundcolor", [0.82 0.88 0.98], ..
+    "string", "Four forecasting models, each tested against a naive guess. For research, not financial advice.", ..
+    "position", [0.204 0.942 0.796 0.058], "backgroundcolor", GUI_HEAD, "foregroundcolor", [0.82 0.88 0.98], ..
     "fontsize", 13, "fontname", "Segoe UI", "horizontalalignment", "left");
 
 // --- left column: controls ------------------------------------------------------
 LX = 0.008; LW = 0.190;
-mk_head("DATASET & MARKET FEED", LX, 0.908, LW);
-mk_text("Market Feed / Dataset", LX, 0.882, LW, 0.020, %f, "left");
+mk_side_head("Data", LX, 0.908, LW);
+mk_text("Dataset or market feed", LX, 0.882, LW, 0.020, %f, "left");
 gui.dataset_popup = uicontrol(gui.fig, "style", "popupmenu", "string", strcat(app_state.dataset_labels, "|"), ..
     "units", "normalized", "position", [LX 0.854 LW 0.026], "fontsize", 11, "fontname", "Segoe UI", "value", 1, ..
     "callback", "on_dataset_changed()", "tooltipstring", "Bundled synthetic datasets, real market data (Twelve Data), or offline mock");
@@ -1564,7 +1640,7 @@ gui.model_popup = uicontrol(gui.fig, "style", "popupmenu", ..
     "units", "normalized", "position", [LX 0.768 LW 0.026], "fontsize", 11, "fontname", "Segoe UI", "value", 1, ..
     "callback", "on_model_changed()", "tooltipstring", "Model analysed by Run Analysis and Run Backtest (Compare always runs all 5 models)");
 
-mk_head("PARAMETERS", LX, 0.736, LW);
+mk_side_head("Model settings", LX, 0.736, LW);
 mk_text("Train / test split", LX, 0.712, LW, 0.020, %f, "left");
 gui.split_slider = uicontrol(gui.fig, "style", "slider", "min", 0.5, "max", 0.95, "value", 0.8, ..
     "units", "normalized", "position", [LX 0.690 LW 0.020], "callback", "on_split_moved_wrapper()", ..
@@ -1577,12 +1653,12 @@ mk_text("AR lookback (days)", LX, 0.612, 0.125, 0.022, %f, "left");
 gui.ed_lookback = mk_edit("10", 0.135, 0.612, 0.063, "on_model_params_changed()", "Past closes used by the AR model (2-60)");
 mk_text("Walk-forward folds", LX, 0.584, 0.125, 0.022, %f, "left");
 gui.ed_folds = mk_edit("5", 0.135, 0.584, 0.063, "on_model_params_changed()", "Requested folds (1-10); reduced automatically if data is short");
-mk_text("Exp. smoothing: alpha 0.30, beta 0.10 (fixed)", LX, 0.558, LW, 0.020, %f, "left");
+mk_text("Smoothing: alpha 0.30, beta 0.10 (fixed)", LX, 0.558, LW, 0.020, %f, "left");
 
-mk_head("STRATEGY & COSTS", LX, 0.526, LW);
-mk_text("BUY if forecast >= (%)", LX, 0.498, 0.125, 0.022, %f, "left");
+mk_side_head("Backtest rules and costs", LX, 0.526, LW);
+mk_text("Buy if forecast >= (%)", LX, 0.498, 0.125, 0.022, %f, "left");
 gui.ed_buy = mk_edit("0.5", 0.135, 0.498, 0.063, "on_strategy_changed()", "BUY when predicted change is at least this percent");
-mk_text("SELL if forecast <= (%)", LX, 0.470, 0.125, 0.022, %f, "left");
+mk_text("Sell if forecast <= (%)", LX, 0.470, 0.125, 0.022, %f, "left");
 gui.ed_sell = mk_edit("-0.5", 0.135, 0.470, 0.063, "on_strategy_changed()", "SELL (exit) when predicted change is at most this percent");
 mk_text("Starting capital", LX, 0.442, 0.125, 0.022, %f, "left");
 gui.ed_capital = mk_edit("100000", 0.135, 0.442, 0.063, "on_strategy_changed()", "Initial portfolio value for the backtest");
@@ -1591,14 +1667,16 @@ gui.ed_cost = mk_edit("0.1", 0.135, 0.414, 0.063, "on_strategy_changed()", "Perc
 mk_text("Slippage (%)", LX, 0.386, 0.125, 0.022, %f, "left");
 gui.ed_slip = mk_edit("0.05", 0.135, 0.386, 0.063, "on_strategy_changed()", "Extra percent per executed trade");
 
-mk_head("ACTIONS & EXPLANATION", LX, 0.352, LW);
+mk_side_head("Run", LX, 0.352, LW);
 gui.btn_run = mk_button("Run Analysis", LX, 0.306, LW, "on_run_analysis()", "Fit the selected model and evaluate it on the test window", 0.034);
+set(gui.btn_run, "backgroundcolor", GUI_HEAD, "foregroundcolor", [1 1 1]);
 gui.btn_compare = mk_button("Compare Models", LX, 0.268, LW, "on_compare()", "Naive vs LR vs AR vs ES vs Ridge on the same window, with ranking", 0.034);
 gui.btn_backtest = mk_button("Run Backtest", LX, 0.230, LW, "on_run_backtest()", "Trade the model signals vs buy & hold (needs Run Analysis)", 0.034);
-gui.btn_wf = mk_button("Walk Forward Validation", LX, 0.192, LW, "on_walk_forward()", "Expanding-window CV for all 5 models (Naive, LR, AR, ES, Ridge)", 0.034);
+gui.btn_wf = mk_button("Walk-Forward Validation", LX, 0.192, LW, "on_walk_forward()", "Expanding-window CV for all 5 models (Naive, LR, AR, ES, Ridge)", 0.034);
+mk_text("Explained by", LX, 0.160, 0.062, 0.022, %f, "left");
 gui.ai_mode_popup = uicontrol(gui.fig, "style", "popupmenu", ..
     "string", "Offline (rules)|Google Gemini (cloud)", ..
-    "units", "normalized", "position", [LX 0.158 LW 0.026], "fontsize", 10, "fontname", "Segoe UI", "value", 1, ..
+    "units", "normalized", "position", [LX + 0.064, 0.158, LW - 0.064, 0.026], "fontsize", 12, "fontname", "Segoe UI", "value", 1, ..
     "callback", "on_ai_mode_changed()", "tooltipstring", "Offline: fixed rules, no AI. Cloud: text written by Google Gemini, needs your own key");
 gui.btn_explain = mk_button("Explain Forecast", LX, 0.118, LW, "on_explain()", "Explain the current forecast in words", 0.034);
 gui.btn_export = mk_button("Export Results", LX, 0.078, LW, "on_export()", "Save report (.txt) + CSV tables, a CSV, or chart PDF", 0.034);
@@ -1621,49 +1699,65 @@ function ph = mk_placeholder(x, y, w, hh)
 endfunction
 
 
-// Row A: main chart + info panel (data quality / assumptions / interpretation tabs)
-gui.head_main = mk_head("PRICE & PREDICTION", RX, 0.656 + 0.280 - HEAD_H, 0.496);
+// View tabs
+gui.page_tabs = list();
+tabs = ["Forecast", "forecast"; "Compare Models", "compare"; "Backtest", "backtest"];
+tips = ["Price chart, model results, data quality and explanation"; "All models on the same test window, and walk-forward validation"; "Trading the forecast against buy and hold"];
+for k = 1:3
+    gui.page_tabs($ + 1) = uicontrol(gui.fig, "style", "pushbutton", "string", tabs(k, 1), "units", "normalized", ..
+        "position", [RX + (k - 1) * 0.124, 0.900, 0.120, 0.034], "fontsize", 13, "fontname", "Segoe UI", ..
+        "callback", "show_page(""" + tabs(k, 2) + """)", "tooltipstring", tips(k));
+end
+
+// Forecast view: price chart above, model results and the information tabs below
+gui.head_main = mk_head("Price and forecast", RX, 0.892 - HEAD_H, RW);
 gui.key_main = uicontrol(gui.fig, "style", "text", "string", "", "units", "normalized", ..
-    "position", [RX 0.656 + 0.280 - HEAD_H - 0.024 0.496 0.024], "backgroundcolor", [1 1 1], "fontsize", 11, ..
+    "position", [RX 0.892 - HEAD_H - 0.028 RW 0.028], "backgroundcolor", [1 1 1], "fontsize", 13, ..
     "horizontalalignment", "left");
-gui.ax_main = make_axes(RX, 0.656, 0.496, 0.280 - HEAD_H - 0.024);
-[gui.lb_info, gui.head_info] = mk_list_panel("INFO", 0.704, 0.656, 0.288, 0.280);
-y_tab = 0.656 + 0.280 - HEAD_H + 0.002;
-gui.tab_dq = uicontrol(gui.fig, "style", "pushbutton", "string", "Data Quality", "units", "normalized", ..
-    "position", [0.708 y_tab 0.068 0.024], "fontsize", 10, "fontname", "Segoe UI", "callback", "show_info_tab(""dq"")", ..
-    "tooltipstring", "Rows, date range, missing/duplicate/invalid rows, train/test rows, anomalies");
-gui.tab_asm = uicontrol(gui.fig, "style", "pushbutton", "string", "Assumptions", "units", "normalized", ..
-    "position", [0.778 y_tab 0.068 0.024], "fontsize", 10, "fontname", "Segoe UI", "callback", "show_info_tab(""asm"")", ..
-    "tooltipstring", "Capital, costs, slippage, signal lag, position rule, periods");
-gui.tab_interp = uicontrol(gui.fig, "style", "pushbutton", "string", "Interpretation", "units", "normalized", ..
-    "position", [0.848 y_tab 0.070 0.024], "fontsize", 10, "fontname", "Segoe UI", "callback", "show_info_tab(""interp"")", ..
-    "tooltipstring", "Dynamic quantitative research interpretation & statistical conclusions");
-gui.tab_ai = uicontrol(gui.fig, "style", "pushbutton", "string", "Explanation", "units", "normalized", ..
-    "position", [0.920 y_tab 0.070 0.024], "fontsize", 10, "fontname", "Segoe UI", "callback", "show_info_tab(""ai"")", ..
-    "tooltipstring", "Forecast explained in words, with model disagreement and uncertainty");
+gui.ax_main = make_axes(RX, 0.470, RW, 0.422 - HEAD_H - 0.028);
+[gui.lb_res, gui.head_res] = mk_list_panel("Model results", RX, 0.044, 0.350, 0.418);
+[gui.lb_info, gui.head_info] = mk_list_panel("", 0.560, 0.044, 0.432, 0.418);
+function h = mk_info_tab(str, k, name, tip)
+    global gui HEAD_H
+    h = uicontrol(gui.fig, "style", "pushbutton", "string", str, "units", "normalized", ..
+        "position", [0.562 + (k - 1) * 0.1075, 0.462 - HEAD_H + 0.002, 0.1055, HEAD_H - 0.004], "fontsize", 12, ..
+        "fontname", "Segoe UI", "callback", "show_info_tab(""" + name + """)", "tooltipstring", tip);
+endfunction
+gui.tab_dq = mk_info_tab("Data Quality", 1, "dq", "Rows, date range, missing/duplicate/invalid rows, train/test rows, anomalies");
+gui.tab_asm = mk_info_tab("Assumptions", 2, "asm", "Capital, costs, slippage, signal lag, position rule, periods");
+gui.tab_interp = mk_info_tab("Interpretation", 3, "interp", "What the results say, and what they do not");
+gui.tab_ai = mk_info_tab("Explanation", 4, "ai", "Forecast explained in words, with model disagreement and uncertainty");
+gui.ph_main = mk_placeholder(RX, 0.470, RW, 0.422 - HEAD_H);
 
-// Row B: results (widened) + comparison/ranking (all 5 models) + comparison chart
-[gui.lb_res, gui.head_res] = mk_list_panel("MODEL RESULTS", RX, 0.344, 0.228, 0.306);
-[gui.lb_cmp, gui.head_cmp] = mk_list_panel("MODEL COMPARISON & RANKING", 0.436, 0.344, 0.306, 0.306);
-[gui.ax_cmp, gui.head_cmpchart] = mk_axes_panel("MODEL COMPARISON CHART", 0.746, 0.344, 0.246, 0.306);
+// Compare view: table and chart above, walk-forward validation below
+[gui.lb_cmp, gui.head_cmp] = mk_list_panel("Model comparison and ranking", RX, 0.470, 0.460, 0.422);
+[gui.ax_cmp, gui.head_cmpchart] = mk_axes_panel("Error by model", 0.670, 0.470, 0.322, 0.422);
+[gui.lb_wf, gui.head_wf] = mk_list_panel("Walk-forward validation", RX, 0.044, RW, 0.418);
+gui.ph_cmp = mk_placeholder(0.670, 0.470, 0.322, 0.422 - HEAD_H);
 
-// Backtest summary strip
+// Backtest view: headline, equity curve, figures against buy and hold
 gui.strip = uicontrol(gui.fig, "style", "text", "string", "  Backtest summary: not run yet", "units", "normalized", ..
-    "position", [RX 0.316 RW 0.024], "backgroundcolor", GUI_STRIP_BG, "foregroundcolor", GUI_STRIP_FG, ..
-    "fontsize", 13, "fontweight", "bold", "fontname", "Segoe UI", "horizontalalignment", "left");
-
-// Row C: equity chart + backtest summary (widened) + walk-forward (all 5 models)
-gui.head_eq = mk_head("BACKTEST: EQUITY CURVE", RX, 0.044 + 0.268 - HEAD_H, 0.256);
+    "position", [RX 0.852 RW 0.040], "backgroundcolor", GUI_STRIP_BG, "foregroundcolor", GUI_STRIP_FG, ..
+    "fontsize", 14, "fontweight", "bold", "fontname", "Segoe UI", "horizontalalignment", "left");
+gui.head_eq = mk_head("Portfolio value", RX, 0.844 - HEAD_H, 0.466);
 gui.key_eq = uicontrol(gui.fig, "style", "text", "string", "", "units", "normalized", ..
-    "position", [RX 0.044 + 0.268 - HEAD_H - 0.024 0.256 0.024], "backgroundcolor", [1 1 1], "fontsize", 11, ..
+    "position", [RX 0.844 - HEAD_H - 0.028 0.466 0.028], "backgroundcolor", [1 1 1], "fontsize", 13, ..
     "horizontalalignment", "left");
-gui.ax_eq = make_axes(RX, 0.044, 0.256, 0.268 - HEAD_H - 0.024);
-[gui.lb_bt, gui.head_bt] = mk_list_panel("BACKTEST SUMMARY (vs B&H)", 0.464, 0.044, 0.220, 0.268);
-[gui.lb_wf, gui.head_wf] = mk_list_panel("WALK-FORWARD VALIDATION", 0.688, 0.044, 0.304, 0.268);
+gui.ax_eq = make_axes(RX, 0.044, 0.466, 0.800 - HEAD_H - 0.028);
+[gui.lb_bt, gui.head_bt] = mk_list_panel("Strategy against buy and hold", 0.676, 0.044, 0.316, 0.800);
+gui.ph_eq = mk_placeholder(RX, 0.044, 0.466, 0.800 - HEAD_H);
 
-gui.ph_main = mk_placeholder(RX, 0.656, 0.496, 0.228);
-gui.ph_cmp = mk_placeholder(0.746, 0.344, 0.246, 0.278);
-gui.ph_eq = mk_placeholder(RX, 0.044, 0.256, 0.240);
+gui.pages = list(list(gui.head_main, gui.key_main, gui.lb_res, gui.head_res, gui.lb_info, gui.head_info, ..
+                      gui.tab_dq, gui.tab_asm, gui.tab_interp, gui.tab_ai), ..
+                 list(gui.lb_cmp, gui.head_cmp, gui.head_cmpchart, gui.lb_wf, gui.head_wf), ..
+                 list(gui.strip, gui.head_eq, gui.key_eq, gui.lb_bt, gui.head_bt));
+gui.charts = list(gui.ax_main, gui.ax_cmp, gui.ax_eq);
+// Scilab adds a default axes to every figure; its white box would show between the panels.
+for k = 1:size(gui.fig.children, "*")
+    c = gui.fig.children(k);
+    if c.type == "Axes" & c <> gui.ax_main & c <> gui.ax_cmp & c <> gui.ax_eq then c.visible = "off"; c.filled = "off"; end
+end
+gui.placeholders = list(gui.ph_main, gui.ph_cmp, gui.ph_eq);
 
 // --- status bar -------------------------------------------------------------------
 gui.status = uicontrol(gui.fig, "style", "text", "string", "  Ready.", "units", "normalized", ..
