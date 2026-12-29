@@ -632,9 +632,7 @@ endfunction
 // ---------------------------------------------------------------------------
 
 function lines = ee_generate_offline_explanation(snap)
-    // Generates a complete, evidence-grounded, multi-section quantitative briefing
-    // from the snapshot without requiring an internet connection or external API.
-    // 100% deterministic, reproducible, and mathematically factual.
+    // Writes the briefing from the numbers in the snapshot alone: the same snapshot always gives the same text.
 
     lines = [ ..
         "================================================================================"; ..
