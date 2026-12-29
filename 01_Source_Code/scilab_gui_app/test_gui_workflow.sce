@@ -509,6 +509,27 @@ clear mda_project_root http_get g_8d_calls iso_8d;
 exec(APP_DIR + "market_data_adapter.sce", -1);
 on_reset();
 
+// 9. Views: one visible at a time, actions open their own, switching keeps results
+ck(app_state.page == "backtest" | app_state.page == "forecast" | app_state.page == "compare", "views: one is always open");
+set(gui.dataset_popup, "value", 1); on_dataset_changed();
+on_run_analysis();
+ck(get(gui.lb_res, "visible") == "on" & get(gui.lb_cmp, "visible") == "off" & get(gui.lb_bt, "visible") == "off" & gui.ax_main.visible == "on", "views: Run Analysis opens Forecast and hides the others");
+on_compare();
+ck(get(gui.lb_cmp, "visible") == "on" & get(gui.lb_res, "visible") == "off" & gui.ax_cmp.visible == "on" & gui.ax_main.visible == "off", "views: Compare Models opens its view");
+show_page("backtest");
+ck(gui.ax_eq.visible == "off" & get(gui.ph_eq(2), "visible") == "on", "views: Backtest without a run shows its empty message");
+on_run_backtest();
+ck(gui.ax_eq.visible == "on" & get(gui.ph_eq(2), "visible") == "off" & get(gui.strip, "visible") == "on", "views: Run Backtest shows the equity chart");
+n_kids = size(gui.ax_main.children, "*"); box = gui.ax_eq.axes_bounds;
+pdf_msg = export_to(TMPDIR + "/sv_views.pdf");
+ck(isfile(TMPDIR + "/sv_views.pdf") & app_state.page == "backtest" & and(gui.ax_eq.axes_bounds == box) & gui.ax_main.visible == "off", "views: the PDF export leaves the open view as it was");
+mdelete(TMPDIR + "/sv_views.pdf");
+show_page("forecast");
+ck(size(gui.ax_main.children, "*") == n_kids & has(app_state.bt) & has(app_state.cmp), "views: switching keeps every result");
+w = wrap_lines(["Signal:         NO SIGNAL  (not shown to beat the naive guess in both the test and walk-forward)"; "short"], 60);
+ck(max(length(w)) <= 60 & w($) == "short" & part(w(2), 1:16) == blanks(16) & strindex(strcat(w, " "), "walk-forward)") <> [], "text panels: long rows wrap under their text and lose no words");
+on_reset();
+
 mprintf("\nGUI VERIFICATION: %d failure(s)\n", nfail);
 if nfail > 0 then
     mprintf("FAIL: GUI workflow verification failed with %d failure(s).\n", nfail);
