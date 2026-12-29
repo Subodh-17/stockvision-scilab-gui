@@ -119,3 +119,14 @@ jobs:
         with:
           name: stockvision-scilab-logs
           path: ci_logs/*.log
+
+  windows-static-check:
+    name: Windows Static Hygiene & Config Check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run static security and structure checks on Windows
+        run: python 01_Source_Code/scilab_gui_app/tools/verify_static_hygiene.py
