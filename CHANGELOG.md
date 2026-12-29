@@ -2,7 +2,7 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
-## [Unreleased]
+## [3.1.5] - 2026-12-29
 
 ### Fixed
 - **Live prices:** the app says when it cannot tell whether the last price is a closing price: an exchange whose hours it does not know, a weekend session, or a saved reply without a usable time. Before, such a price was used without a word.
