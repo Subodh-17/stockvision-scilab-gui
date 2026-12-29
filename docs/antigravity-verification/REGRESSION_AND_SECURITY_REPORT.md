@@ -13,7 +13,7 @@
 | Zero unintended network calls in harness | **PASS** | `repro_gui.sce` confirmed `0` `http_get`/`http_post` calls |
 | Key masking | **PASS** | Single-pass masking verified across 401 and HTTP 200 paths in `test_gui_workflow.sce` and `test_explanation_engine.sce` |
 | No secrets tracked / exposed | **PASS** | Verified via `verify_static_hygiene.py` |
-| Competition branding scan | **PASS** | 0 hits in active code/docs/PDFs; 5 historical hits quarantined in `reports/history/` |
+| Branding scan | **PASS** | 0 hits in active code/docs/PDFs; 5 historical hits quarantined in `reports/history/` |
 
 ## 2. Regressions & Defects Found
 
