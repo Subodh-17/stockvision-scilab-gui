@@ -38,7 +38,7 @@ function capture(filename, desc)
     sleep(900);
     p = out_dir + filename;
     if getos() == "Windows" & isfile(cap_ps1) then
-        cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File """ + cap_ps1 + """ -OutPath """ + p + """ -TitleMatch ""StockVision V3 -- Quantitative""";
+        cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File """ + cap_ps1 + """ -OutPath """ + p + """ -TitleMatch ""StockVision V3 -- Stock""";
         st = host(cmd);
         if st <> 0 | ~isfile(p) then
             mprintf("  [WARN] Window capture failed (rc=%d), falling back to xs2png for %s\n", st, filename);
@@ -80,7 +80,7 @@ show_info_tab("interp");
 capture("02_Five_Model_Comparison.png", "Shot 2: 5-Model Comparison (Naive, LR, AR, ES, Ridge)");
 
 // --- Shot 3: Data Quality & Provenance Tab ---
-show_info_tab("dq");
+show_info_tab("dq"); show_page("forecast");
 capture("03_Data_Quality_Provenance.png", "Shot 3: Data Quality & Provenance Tab");
 
 // --- Shot 4: Explanation tab (offline) ---
@@ -96,7 +96,7 @@ capture("05_Representative_Export_Report.png", "Shot 5: Backtest Equity Curve & 
 
 // --- Shot 6: Switch to LR (proves 5-model comparison & Ridge preserved!) + Assumptions tab ---
 set(gui.model_popup, "value", 1); on_model_changed();
-show_info_tab("dq");
+show_page("compare");
 capture("06_Model_Comparison_Integrated.png", "Shot 6: LR selected with 5-Model Comparison preserved & Data Quality");
 
 // --- Shot 7: Tech Growth (synthetic), AR(10) + 5-Model Compare + Backtest ---
@@ -113,7 +113,7 @@ set(gui.dataset_popup, "value", 2); on_dataset_changed();
 set(gui.model_popup, "value", 3); on_model_changed();
 on_walk_forward();
 on_run_backtest();
-show_info_tab("dq");
+show_page("compare");
 capture("08_Walk_Forward_Validation.png", "Shot 8: Blue Chip (synthetic), ES + Walk-Forward CV");
 
 // --- Shot 9: Final Integrated Dashboard (Tech Growth, Ridge L2, full pipeline) ---

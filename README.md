@@ -30,7 +30,8 @@ It is a learning project. It is **not investment advice**. The bundled price ser
 exec("gui_app.sce", -1);
 ```
 
-3. Choose a dataset and a model, then **Run Analysis**, **Compare Models** and **Run Backtest**.
+3. Choose a dataset and a model, then **Run Analysis**, **Compare Models** and **Run Backtest**. Each opens its own view: Forecast, Compare Models
+   or Backtest. The tabs above the charts switch between them without calculating anything again.
 
 The window is laid out for about 1500 x 980 pixels.
 
