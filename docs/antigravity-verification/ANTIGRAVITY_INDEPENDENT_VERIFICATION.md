@@ -67,7 +67,7 @@
 
 ## 5. Branding & PDF Audit
 
-- **Tracked active files (`01_Source_Code/`, `02_Documentation/source/`, `03_Demo_Video/`, `README.md`, `CHANGELOG.md`):** `0` hits for `GUIVerse`, `hackathon`, `competition`, `contest`, `jury`, `prize`, or `finalist`. (Matches for `judge` are ordinary English verb uses.)
+- **Tracked active files (`01_Source_Code/`, `02_Documentation/source/`, `03_Demo_Video/`, `README.md`, `CHANGELOG.md`):** `0` hits for event or contest wording. (Matches for `judge` are ordinary English verb uses.)
 - **Tracked PDFs (decoded via ToUnicode CMaps):**
   - `02_Documentation/StockVision_Project_Report.pdf` (6,093 decoded chars, 2026-12-25): 0 branding hits, 0 raw LaTeX leaks, calibrated ranges present (`split conformal`, `rough range`, `90.7%`). Minor wording: retains `Mode A (offline)`.
   - `02_Documentation/StockVision_README.pdf` (6,046 decoded chars, 2026-12-25): 0 branding hits, 0 raw LaTeX leaks, `NO SIGNAL` / `split conformal` / `90.7%` present. **1-sentence stale drift**: predates `fa99d7a`'s edit to `README.md:90` stating screenshots are current.
