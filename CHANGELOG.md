@@ -2,6 +2,17 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
+## [3.2.0] - 2026-12-29
+
+### Changed
+- **Three views:** the results are split into Forecast, Compare Models and Backtest. Before, nine panels shared one screen. Each button opens its view, and the tabs above the charts switch between them without calculating anything again.
+- **Larger text:** tables use 13-point text instead of 9.5, and long rows wrap.
+- **Ranking:** when the naive baseline has the lowest error, the comparison and the status line say so first. The ranking itself is unchanged.
+- The selected view and information tab are navy with white text, and the explanation source has a label.
+- The PDF export still holds all three charts, and their titles now name the line colours.
+
+Forecasts, signals, backtest results and the CSV format are the same as in 3.1.5.
+
 ## [3.1.5] - 2026-12-29
 
 ### Fixed
