@@ -530,10 +530,11 @@ endfunction
 
 
 function mark_active_tab(tabs, active)
+    global GUI_HEAD
     for t = tabs
         set(t, "fontweight", "normal", "backgroundcolor", [0.86 0.89 0.93], "foregroundcolor", [0.27 0.32 0.40]);
     end
-    set(active, "fontweight", "bold", "backgroundcolor", [1 1 1], "foregroundcolor", [0.08 0.16 0.30]);
+    set(active, "fontweight", "bold", "backgroundcolor", GUI_HEAD, "foregroundcolor", [1 1 1]);
 endfunction
 
 
@@ -1222,8 +1223,9 @@ function on_compare()
     app_state.page = "compare";
     refresh_all();
     rk = app_state.cmp.rank;
-    msg = "Comparison complete. Best StockVision model: " + app_state.cmp.labels(rk.best_idx);
-    if rk.naive_rank_pos == 1 then msg = msg + " (naive baseline ranks first overall)"; end
+    msg = "Comparison complete. ";
+    if rk.naive_rank_pos == 1 then msg = msg + "The naive baseline ranks first. "; end
+    msg = msg + "Best StockVision model: " + app_state.cmp.labels(rk.best_idx);
     if adopt_warn <> "" then
         set_status(msg + ". " + adopt_warn, "warn");
     else
@@ -1671,9 +1673,10 @@ set(gui.btn_run, "backgroundcolor", GUI_HEAD, "foregroundcolor", [1 1 1]);
 gui.btn_compare = mk_button("Compare Models", LX, 0.268, LW, "on_compare()", "Naive vs LR vs AR vs ES vs Ridge on the same window, with ranking", 0.034);
 gui.btn_backtest = mk_button("Run Backtest", LX, 0.230, LW, "on_run_backtest()", "Trade the model signals vs buy & hold (needs Run Analysis)", 0.034);
 gui.btn_wf = mk_button("Walk-Forward Validation", LX, 0.192, LW, "on_walk_forward()", "Expanding-window CV for all 5 models (Naive, LR, AR, ES, Ridge)", 0.034);
+mk_text("Explained by", LX, 0.160, 0.062, 0.022, %f, "left");
 gui.ai_mode_popup = uicontrol(gui.fig, "style", "popupmenu", ..
     "string", "Offline (rules)|Google Gemini (cloud)", ..
-    "units", "normalized", "position", [LX 0.158 LW 0.026], "fontsize", 12, "fontname", "Segoe UI", "value", 1, ..
+    "units", "normalized", "position", [LX + 0.064, 0.158, LW - 0.064, 0.026], "fontsize", 12, "fontname", "Segoe UI", "value", 1, ..
     "callback", "on_ai_mode_changed()", "tooltipstring", "Offline: fixed rules, no AI. Cloud: text written by Google Gemini, needs your own key");
 gui.btn_explain = mk_button("Explain Forecast", LX, 0.118, LW, "on_explain()", "Explain the current forecast in words", 0.034);
 gui.btn_export = mk_button("Export Results", LX, 0.078, LW, "on_export()", "Save report (.txt) + CSV tables, a CSV, or chart PDF", 0.034);
