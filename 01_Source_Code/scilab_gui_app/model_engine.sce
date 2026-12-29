@@ -2285,6 +2285,7 @@ function lines = format_ranking(cmp)
     else
         why = "best on " + w;
     end
+    if rk.naive_rank_pos == 1 then lines = [lines; "The naive baseline ranks first."]; end
     lines = [lines; "Best StockVision model: " + lab(b) + " -- " + why];
     if rk.near_tie then
         lines = [lines; "Note: top two differ by only " + fmt_num(rk.tie_gap_pct, 2) + "% RMSE (near-tie)."];

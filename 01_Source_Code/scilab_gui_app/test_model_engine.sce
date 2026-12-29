@@ -968,6 +968,8 @@ check(rk2.order(1) == 1 & rk2.skill_rmse(2) < 0 & rk2.best_idx == 2, ..
       "ranking: when naive wins it ranks first and every model gets NEGATIVE skill (reported honestly)");
 txt = format_ranking(cmp);
 check(or(strindex(strcat(txt, " "), "Best StockVision model") <> []), "ranking text names the best model");
+cmp_n = cmp; cmp_n.rank.naive_rank_pos = 1; txt = strcat(format_ranking(cmp_n), " ");
+check(strindex(txt, "The naive baseline ranks first") < strindex(txt, "Best StockVision model"), "ranking text says so first when naive leads");
 
 // ---------------------------------------------------------------------------
 // Test 17: walk-forward (multi-fold, chronological, no leakage)
