@@ -4,10 +4,7 @@ Run from this folder in Scilab: `exec("gui_app.sce", -1);`
 Recommended window: about 1500 x 980 px (the window shrinks to the screen; text panels then scroll).
 
 Automated coverage that does **not** replace this list:
-- `test_model_engine.sce` (311 checks, 0 failures on Scilab 2026.1.0)
-- `test_market_data_adapter.sce` (60 checks, 0 failures on Scilab 2026.1.0)
-- `test_gui_workflow.sce` (56 checks, 0 failures, drives the real GUI callbacks and graphics contexts)
-- Total automated assertions: 427 checks (100% passing)
+- the `test_*.sce` suites in this folder; each prints its own number of checks. `test_gui_workflow.sce` drives the real GUI callbacks.
 
 ## A. Launch and single-window rule
 - [ ] The app opens **one** figure window with title band ("STOCKVISION V3"), left controls, and panels for price chart,
