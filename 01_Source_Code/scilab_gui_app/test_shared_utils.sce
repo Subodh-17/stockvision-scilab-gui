@@ -134,5 +134,9 @@ funcprot(1);
 
 mprintf("\n=== test_shared_utils.sce: %d passed, %d failed ===\n", __su_pass, __su_fail);
 if __su_fail > 0 then
-    error("test_shared_utils.sce FAILED");
+    mprintf("FAIL: shared utils test suite did not pass.\n");
+    exit(1);
+else
+    mprintf("ALL SHARED UTILS TESTS PASSED\n");
+    exit(0);
 end
