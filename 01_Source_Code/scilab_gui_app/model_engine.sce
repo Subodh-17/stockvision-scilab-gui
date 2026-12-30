@@ -2390,8 +2390,8 @@ endfunction
 function s = format_backtest_headline(bt)
     exp_str = "";
     if isfield(bt, "exposure_pct") then exp_str = "  |  Exposure " + fmt_pct(bt.exposure_pct, 1); end
-    s = "Return " + fmt_signed_pct(bt.strategy_return_pct, 2) + " (B&H " + fmt_signed_pct(bt.buyhold_return_pct, 2) + ..
-        ")  |  Max DD " + fmt_pct(bt.max_drawdown_pct, 2) + " (B&H " + fmt_pct(bt.buyhold_max_drawdown_pct, 2) + ..
+    s = "Return " + fmt_signed_pct(bt.strategy_return_pct, 2) + " (buy and hold " + fmt_signed_pct(bt.buyhold_return_pct, 2) + ..
+        ")  |  Max drawdown " + fmt_pct(bt.max_drawdown_pct, 2) + " (buy and hold " + fmt_pct(bt.buyhold_max_drawdown_pct, 2) + ..
         ")  |  Sharpe " + fmt_num(bt.sharpe_ratio, 2) + exp_str + "  |  Win rate " + fmt_pct(bt.win_rate_pct, 1);
 endfunction
 

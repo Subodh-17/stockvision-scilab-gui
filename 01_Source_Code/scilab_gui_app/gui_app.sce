@@ -204,8 +204,10 @@ endfunction
 
 function set_list(h, lines)
     global gui
-    if h == gui.lb_res then lines = wrap_lines(lines, gui.wrap_at(1)); end
-    if h == gui.lb_info then lines = wrap_lines(lines, gui.wrap_at(2)); end
+    // Characters per row at the current window width: 8 px each, less the scroll bar.
+    wrap_at = max(40, floor(gui.fig.axes_size(1) * [0.350 0.432] / 8) - 5);
+    if h == gui.lb_res then lines = wrap_lines(lines, wrap_at(1)); end
+    if h == gui.lb_info then lines = wrap_lines(lines, wrap_at(2)); end
     set(h, "string", to_html_lines(lines));
     set(h, "value", []);
 endfunction
@@ -333,10 +335,10 @@ endfunction
 
 
 function set_date_ticks(ax, dates, x_lo, x_hi)
-    // ~6 evenly spaced date labels (yy-mm-dd) along the x axis.
+    // ~6 evenly spaced date labels along the x axis.
     idx = unique(round(linspace(x_lo, x_hi, 6)));
     idx = idx(idx >= 1 & idx <= size(dates, 1));
-    labs = part(dates(idx), 3:10);
+    labs = part(dates(idx), 1:10);
     ax.x_ticks = tlist(["ticks", "locations", "labels"], idx(:), labs(:));
 endfunction
 
@@ -406,16 +408,15 @@ function draw_main_chart()
     ax.data_bounds = [vis_lo, ylo; n + 4, yhi];
     ax.tight_limits = "on";
     set_date_ticks(ax, d.dates, vis_lo, n);
-    ax.margins = [0.07, 0.03, 0.09, 0.17];
-    ax.title.text = "Test window, with as many training days before it";
-    ax.title.font_size = 3;
+    ax.margins = [0.07, 0.04, 0.05, 0.17];
+    ax.title.text = "";   // the heading says it: a title here touches the colour key
     ax.font_size = 3;
     cur_unit = "USD";
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
-    ax.y_label.text = "Price (" + cur_unit + ")"; ax.x_label.text = "Date (yy-mm-dd)";
+    ax.y_label.text = "Price (" + cur_unit + ")"; ax.x_label.text = "Date";
     ax.x_label.font_size = 3; ax.y_label.font_size = 3;
     set(gui.key_main, "string", main_key_html(app_state.show_ma, r));
-    set(gui.head_main, "string", "  Price and forecast: " + r.name);
+    set(gui.head_main, "string", "  Price and forecast: " + r.name + " (test window, with as many training days before it)");
 endfunction
 
 
@@ -501,14 +502,14 @@ function draw_equity_chart()
     eq_idx = unique(round(linspace(1, n, 4)));
     eq_idx = eq_idx(eq_idx >= 1 & eq_idx <= size(d.dates(r.test_idx), 1));
     eq_dates = d.dates(r.test_idx);
-    ax.x_ticks = tlist(["ticks", "locations", "labels"], eq_idx(:), part(eq_dates(eq_idx), 3:10));
-    ax.title.text = "Portfolio value on the test window (same period)"; ax.title.font_size = 3;
+    ax.x_ticks = tlist(["ticks", "locations", "labels"], eq_idx(:), part(eq_dates(eq_idx), 1:10));
+    ax.title.text = "";
     cur_unit = "USD";
     if isfield(d, "currency") & d.currency <> "" then cur_unit = d.currency; end
     ax.y_label.text = "Value (" + cur_unit + ")"; ax.x_label.text = "";
     ax.y_label.font_size = 3;
     set(gui.key_eq, "string", key + "</html>");
-    ax.margins = [0.12, 0.04, 0.08, 0.10];
+    ax.margins = [0.12, 0.07, 0.04, 0.10];
 endfunction
 
 
@@ -1586,7 +1587,6 @@ fig_w = min(1500, scr(3) - 20); fig_h = min(980, scr(4) - 60);
 gui.fig = figure("figure_name", "StockVision V3 -- Stock Forecasting and Backtesting", ..
                  "position", [5, 5, fig_w, fig_h], "dockable", "off");
 gui.fig.background = color(240, 242, 247);
-gui.wrap_at = max(40, floor(fig_w * [0.350 0.432] / 8) - 4);   // rows in the results and information panels; a character is 8 px wide
 toolbar(gui.fig.figure_id, "off");
 for nm = ["File", "Tools", "Edit", "?"]
     delmenu(gui.fig.figure_id, nm);
@@ -1739,7 +1739,7 @@ gui.ph_cmp = mk_placeholder(0.670, 0.470, 0.322, 0.422 - HEAD_H);
 gui.strip = uicontrol(gui.fig, "style", "text", "string", "  Backtest summary: not run yet", "units", "normalized", ..
     "position", [RX 0.852 RW 0.040], "backgroundcolor", GUI_STRIP_BG, "foregroundcolor", GUI_STRIP_FG, ..
     "fontsize", 14, "fontweight", "bold", "fontname", "Segoe UI", "horizontalalignment", "left");
-gui.head_eq = mk_head("Portfolio value", RX, 0.844 - HEAD_H, 0.466);
+gui.head_eq = mk_head("Portfolio value on the test window", RX, 0.844 - HEAD_H, 0.466);
 gui.key_eq = uicontrol(gui.fig, "style", "text", "string", "", "units", "normalized", ..
     "position", [RX 0.844 - HEAD_H - 0.028 0.466 0.028], "backgroundcolor", [1 1 1], "fontsize", 13, ..
     "horizontalalignment", "left");
