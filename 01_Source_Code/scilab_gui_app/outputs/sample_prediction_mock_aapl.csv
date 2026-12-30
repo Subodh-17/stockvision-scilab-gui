@@ -1,7 +1,7 @@
 Metric,Value
 Application,StockVision V3
 Platform,scilab-2026.1.0
-Timestamp,2026-12-25 23:46:56
+Timestamp,2026-12-30 15:07:54
 Dataset,MOCK AAPL (synthetic fixture)
 Date_First,2025-12-31
 Date_Last,2026-03-31
@@ -30,7 +30,7 @@ Rough_Band_Low_NOT_a_true_prediction_interval,229.20906
 Rough_Band_High_NOT_a_true_prediction_interval,236.22844
 Interval_Check,not measured (too few test days)
 Predicted_Change_pct,0.5047506
-Signal,BUY
+Signal,NO SIGNAL
 Buy_Threshold_pct,0.5
 Sell_Threshold_pct,-0.5
 WalkForward_RMSE_Naive,1.3254216
@@ -48,18 +48,18 @@ Backtest_Losing_Trades,0
 Backtest_Transaction_Cost_pct,0.1
 Backtest_Slippage_pct,0.05
 Backtest_Strategy_Return_pct,0.719963
-Backtest_Annualized_Return_pct,Nan
+Backtest_Annualized_Return_pct,n/a
 Backtest_BuyHold_Final,101005.97
 Backtest_BuyHold_Return_pct,1.0059742
 Backtest_Max_Drawdown_pct,1.3211166
 Backtest_BuyHold_Max_Drawdown_pct,1.3211166
 Backtest_Annualized_Volatility_pct,9.0103065
 Backtest_Sharpe_Ratio,1.7135128
-Backtest_Win_Rate_pct,Nan
+Backtest_Win_Rate_pct,n/a
 Backtest_Exposure_pct,83.333333
 Backtest_Total_Costs_Paid,150
-Backtest_Calmar_Ratio,Nan
-Backtest_Profit_Factor,Nan
+Backtest_Calmar_Ratio,n/a
+Backtest_Profit_Factor,n/a
 
 Index,Date,Actual,Predicted
 1,2026-03-13,228.9,228.22101
