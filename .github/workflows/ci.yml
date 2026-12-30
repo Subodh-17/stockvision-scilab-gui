@@ -140,7 +140,7 @@ jobs:
         working-directory: .
         shell: pwsh
         run: |
-          curl.exe -sSfL "https://www.scilab.org/download/2026.1.0/scilab-2026.1.0_x64.exe" -o "$env:RUNNER_TEMP\scilab.exe"
+          curl.exe --fail --silent --show-error --location "https://www.scilab.org/download/2026.1.0/scilab-2026.1.0.bin.x64.exe" -o "$env:RUNNER_TEMP\scilab.exe"
           $p = Start-Process "$env:RUNNER_TEMP\scilab.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\scilab' -Wait -PassThru
           if ($p.ExitCode -ne 0 -or -not (Test-Path C:\scilab\bin\WScilex-cli.exe)) { throw "Scilab was not installed (exit $($p.ExitCode))" }
 
