@@ -327,6 +327,18 @@ end
 
 
 // ============================================================================
+// Linked columns: the bundled mock has price columns that are exact combinations of each other. The fit must not depend on rounding.
+// ============================================================================
+d_link = mda_load_mock(_DIR + "sample_data/mock_market_data/mock_twelvedata_aapl.json", "AAPL", "NASDAQ");
+f_link = build_lr_features(d_link);
+m_link = fit_lr_at(f_link, floor(f_link.n_valid * 0.8));
+f_link.X_raw = f_link.X_raw .* (1 + %eps * (-1) .^ (cumsum(ones(f_link.X_raw), "r") + cumsum(ones(f_link.X_raw), "c")));
+m_link2 = fit_lr_at(f_link, floor(f_link.n_valid * 0.8));
+assert_true(max(abs(m_link.beta)) < 1e6, "Linear Regression on linked columns keeps moderate coefficients (largest " + string(max(abs(m_link.beta))) + ")");
+assert_true(max(abs(m_link.beta - m_link2.beta)) < 1e-6, "Linear Regression on linked columns does not change with the last digit of the input");
+
+
+// ============================================================================
 // Final Accounting & Gate Check
 // ============================================================================
 mprintf("\n======================================================================\n");

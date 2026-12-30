@@ -122,7 +122,7 @@ Data Provider:       StockVision Mock (synthetic)
 Data Freshness:      Offline Mock Fixture (Automated Test)
 Attribution:         Synthetic test fixture - not real market data
 Symbol / Exchange:   AAPL (NASDAQ, America/New_York, USD)
-Retrieval Time:      2026-12-30 15:07:54
+Retrieval Time:      2026-12-30 16:01:10
 Rows:                65
 Dropped on load:     0 of 65 rows (0 with a bad date)
 Date range:          2025-12-31 -> 2026-03-31
@@ -137,17 +137,17 @@ Testing rows:        13  (from 2026-03-13)
 13 test rows, 2 WF folds; * = best in row
 Metric               Naive       LR       AR       ES    Ridge
 --------------------------------------------------------------
-RMSE                1.2205   0.9923  0.0066*   1.7771   0.5667
-MAE                 0.8092   0.8288  0.0050*   1.5233   0.5098
-MAPE                0.348%   0.357%  0.002%*   0.657%   0.220%
-R^2                 0.4937   0.6653  1.0000*  -0.0736   0.8908
-Direction acc.         n/a    53.8%  100.0%*    23.1%    69.2%
-Walk-fwd RMSE       1.3254   1.3799  0.0062*   1.7248   0.9427
-Walk-fwd MAE        0.8917   1.1382  0.0049*   1.4052   0.7944
+RMSE                1.2205   1.0000  0.0066*   1.7771   0.5667
+MAE                 0.8092   0.8372  0.0050*   1.5233   0.5098
+MAPE                0.348%   0.360%  0.002%*   0.657%   0.220%
+R^2                 0.4937   0.6601  1.0000*  -0.0736   0.8908
+Direction acc.         n/a    46.2%  100.0%*    23.1%    69.2%
+Walk-fwd RMSE       1.3254   1.3069  0.0062*   1.7248   0.9427
+Walk-fwd MAE        0.8917   1.0835  0.0049*   1.4052   0.7944
 MODEL RANKING (mean rank over 6 metrics; lower = better)
-1. AR 1.00   2. Ridge 2.00   3. LR 3.67   4. ES 4.83   | Naive 3.20
+1. AR 1.00   2. Ridge 2.00   3. LR 3.50   4. ES 4.83   | Naive 3.40
 Best StockVision model: AR -- best on 6 of 6 metrics
-RMSE vs naive:  LR +18.7%  AR +99.5%  ES -45.6%  Ridge +53.6%
+RMSE vs naive:  LR +18.1%  AR +99.5%  ES -45.6%  Ridge +53.6%
 Beats naive on test RMSE: LR AR Ridge
 
                            Strategy   Buy & Hold
