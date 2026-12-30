@@ -121,7 +121,7 @@ scilab-cli -nb -quit -f test_model_engine.sce
 | `test_statistical_integrity_phase5.sce` | Formulas against hand calculations, no use of later data |
 | `tools/test_benchmark_nocache.sce`, `tools/verify_e2e_release.sce` | Benchmark and the whole flow |
 
-GitHub Actions runs all of them on Linux and on Windows, and checks links and secrets with `tools/verify_static_hygiene.py`. On Windows use `WScilex-cli.exe`, or `WScilex.exe` for the three
+GitHub Actions runs all of them on Linux and the five that need no display on Windows, and checks links and secrets with `tools/verify_static_hygiene.py`. On Windows use `WScilex-cli.exe`, or `WScilex.exe` for the three
 that need a display.
 
 ## Licence
