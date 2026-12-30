@@ -76,6 +76,7 @@ jobs:
           mkdir -p ../../ci_logs
           set -o pipefail
           for suite in \
+            test_shared_utils.sce \
             test_model_engine.sce \
             test_market_data_adapter.sce \
             test_statistical_integrity_phase5.sce \
@@ -120,6 +121,35 @@ jobs:
           name: stockvision-scilab-logs
           path: ci_logs/*.log
 
+  # Counts which lines of the program the suites above run. It repeats them with Scilab's line counters on, so it is a separate job.
+  scilab-coverage:
+    name: Test coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache-scilab
+        with:
+          path: ~/scilab-2026.1.0
+          key: scilab-linux-x64-2026.1.0-v1
+      - name: Install Scilab and Xvfb
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxt6 libxrender1 libxtst6 libxi6 libncurses6 > /dev/null
+          if [ "${{ steps.cache-scilab.outputs.cache-hit }}" != "true" ]; then
+            curl -sSfL "https://www.scilab.org/download/2026.1.0/scilab-2026.1.0.bin.x86_64-linux-gnu.tar.xz" | tar -xJ -C ~
+          fi
+          echo "$HOME/scilab-2026.1.0/bin" >> "$GITHUB_PATH"
+      - name: Measure
+        working-directory: 01_Source_Code/scilab_gui_app
+        run: |
+          python3 tools/measure_coverage.py --out "$RUNNER_TEMP/cov" --scilab scilab-cli test_shared_utils.sce test_model_engine.sce \
+            test_market_data_adapter.sce test_statistical_integrity_phase5.sce
+          python3 tools/measure_coverage.py --out "$RUNNER_TEMP/cov" --scilab "xvfb-run -a scilab-adv-cli" test_forecasting_phase2.sce \
+            test_explanation_engine.sce test_gui_workflow.sce
+          python3 tools/measure_coverage.py --out "$RUNNER_TEMP/cov" --report | tee -a "$GITHUB_STEP_SUMMARY"
+
   # The program is used on Windows, so its calculations are tested there too. The three suites that open its window are not:
   # Scilab stops at the first graphics window on these machines (tried 2026-12-30). They run on Linux, in the job above.
   scilab-windows:
@@ -145,7 +175,7 @@ jobs:
           $p = Start-Process "$env:RUNNER_TEMP\scilab.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\scilab' -Wait -PassThru
           if ($p.ExitCode -ne 0 -or -not (Test-Path C:\scilab\bin\WScilex-cli.exe)) { throw "Scilab was not installed (exit $($p.ExitCode))" }
 
-      - name: Run the five calculation suites
+      - name: Run the six calculation suites
         run: |
           mkdir -p "$RUNNER_TEMP/logs"
           run() {
@@ -156,7 +186,7 @@ jobs:
             tail -n 40 "$log"; echo "::error::$1 did not report success"; return 1
           }
           jobs=()
-          for s in test_model_engine test_market_data_adapter test_statistical_integrity_phase5 tools/test_benchmark_nocache; do
+          for s in test_shared_utils test_model_engine test_market_data_adapter test_statistical_integrity_phase5 tools/test_benchmark_nocache; do
             run "$s" & jobs+=($!)
           done
           failed=0
