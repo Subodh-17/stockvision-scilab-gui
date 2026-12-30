@@ -120,11 +120,12 @@ jobs:
           name: stockvision-scilab-logs
           path: ci_logs/*.log
 
-  # The program is used on Windows, so the same suites also run there, windows and buttons included.
+  # The program is used on Windows, so its calculations are tested there too. The three suites that open its window are not:
+  # Scilab stops at the first graphics window on these machines (tried 2026-12-30). They run on Linux, in the job above.
   scilab-windows:
     name: Scilab 2026.1.0 on Windows
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
@@ -144,30 +145,23 @@ jobs:
           $p = Start-Process "$env:RUNNER_TEMP\scilab.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\scilab' -Wait -PassThru
           if ($p.ExitCode -ne 0 -or -not (Test-Path C:\scilab\bin\WScilex-cli.exe)) { throw "Scilab was not installed (exit $($p.ExitCode))" }
 
-      - name: Run every suite
+      - name: Run the five calculation suites
         run: |
           mkdir -p "$RUNNER_TEMP/logs"
           run() {
-            log="$RUNNER_TEMP/logs/$(basename "$2" .sce).log"
-            if [ "$1" = WScilex.exe ]; then
-              # The version that can open windows prints nothing to a console, so Scilab writes the log itself.
-              timeout 240 "$SCILAB_BIN/$1" -nb -quit -e "diary('$(cygpath -m "$log")'); exec('$2', -1);" || true
-            else
-              timeout 240 "$SCILAB_BIN/$1" -nb -quit -f "$2" > "$log" 2>&1 || true
-            fi
+            log="$RUNNER_TEMP/logs/$(basename "$1").log"
+            timeout 240 "$SCILAB_BIN/WScilex-cli.exe" -nb -quit -f "$1.sce" > "$log" 2>&1 || true
             # Scilab's exit code means nothing on Windows: the suite's own last line decides.
-            if tr -d '\r' < "$log" | grep -aqE "$SUCCESS_LINE"; then echo "passed: $2 (${SECONDS} s)"; return; fi
-            tail -n 40 "$log" || true; echo "::error::$2 did not report success"; return 1
+            if tr -d '\r' < "$log" | grep -aqE "$SUCCESS_LINE"; then echo "passed: $1 (${SECONDS} s)"; return; fi
+            tail -n 40 "$log"; echo "::error::$1 did not report success"; return 1
           }
-          # The calculations run side by side; the suites that open the program's window run one after another.
           jobs=()
           for s in test_model_engine test_market_data_adapter test_statistical_integrity_phase5 tools/test_benchmark_nocache; do
-            run WScilex-cli.exe "$s.sce" & jobs+=($!)
+            run "$s" & jobs+=($!)
           done
           failed=0
           for j in "${jobs[@]}"; do wait "$j" || failed=1; done
-          run WScilex-cli.exe tools/verify_e2e_release.sce || failed=1
-          for s in test_forecasting_phase2 test_explanation_engine test_gui_workflow; do run WScilex.exe "$s.sce" || failed=1; done
+          run tools/verify_e2e_release || failed=1
           exit $failed
 
       - name: Published sample files match what the program writes
