@@ -149,12 +149,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/logs"
           run() {
             log="$RUNNER_TEMP/logs/$(basename "$2" .sce).log"
-            timeout 400 "$SCILAB_BIN/$1" -nb -quit -f "$2" > "$log" 2>&1 || true
+            if [ "$1" = WScilex.exe ]; then
+              # The version that can open windows prints nothing to a console, so Scilab writes the log itself.
+              timeout 240 "$SCILAB_BIN/$1" -nb -quit -e "diary('$(cygpath -m "$log")'); exec('$2', -1);" || true
+            else
+              timeout 240 "$SCILAB_BIN/$1" -nb -quit -f "$2" > "$log" 2>&1 || true
+            fi
             # Scilab's exit code means nothing on Windows: the suite's own last line decides.
             if tr -d '\r' < "$log" | grep -aqE "$SUCCESS_LINE"; then echo "passed: $2 (${SECONDS} s)"; return; fi
-            tail -n 40 "$log"; echo "::error::$2 did not report success"; return 1
+            tail -n 40 "$log" || true; echo "::error::$2 did not report success"; return 1
           }
-          # The calculations run side by side. Scilex.exe opens real windows and, unlike WScilex.exe, prints to the log.
+          # The calculations run side by side; the suites that open the program's window run one after another.
           jobs=()
           for s in test_model_engine test_market_data_adapter test_statistical_integrity_phase5 tools/test_benchmark_nocache; do
             run WScilex-cli.exe "$s.sce" & jobs+=($!)
@@ -162,7 +167,7 @@ jobs:
           failed=0
           for j in "${jobs[@]}"; do wait "$j" || failed=1; done
           run WScilex-cli.exe tools/verify_e2e_release.sce || failed=1
-          for s in test_forecasting_phase2 test_explanation_engine test_gui_workflow; do run Scilex.exe "$s.sce" || failed=1; done
+          for s in test_forecasting_phase2 test_explanation_engine test_gui_workflow; do run WScilex.exe "$s.sce" || failed=1; done
           exit $failed
 
       - name: Published sample files match what the program writes
