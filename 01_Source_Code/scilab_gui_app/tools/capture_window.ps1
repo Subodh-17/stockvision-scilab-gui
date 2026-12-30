@@ -74,41 +74,34 @@ if ($w -le 0 -or $h -le 0) {
     exit 2
 }
 
+# Only the window itself is drawn. Copying the screen instead would save whatever covers it: other apps, private tabs.
 $bmp = New-Object System.Drawing.Bitmap($w, $h)
-$gfx = [System.Drawing.Graphics]::FromImage($bmp)
-try {
-    $hdc = $gfx.GetHdc()
-    $pwOk = [WinCap]::PrintWindow($hwnd, $hdc, 2)
-    $gfx.ReleaseHdc($hdc)
-    if (-not $pwOk) {
-        $gfx.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bmp.Size)
+$painted = $false
+for ($try = 1; $try -le 8 -and -not $painted; $try++) {
+    if ($try -gt 1) { Start-Sleep -Milliseconds 400 }
+    $gfx = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $hdc = $gfx.GetHdc()
+        $pwOk = [WinCap]::PrintWindow($hwnd, $hdc, 2)
+        $gfx.ReleaseHdc($hdc)
+    } finally {
+        $gfx.Dispose()
     }
-} finally {
-    $gfx.Dispose()
-}
-
-# Detect nearly blank PrintWindow capture (some Java Swing surfaces return solid white/black)
-$pxSample = 0
-$nonBg = 0
-$c0 = $bmp.GetPixel([int]($w / 2), [int]($h / 2))
-for ($sy = 1; $sy -le 8; $sy++) {
-    for ($sx = 1; $sx -le 8; $sx++) {
-        $px = $bmp.GetPixel([int]($w * $sx / 9), [int]($h * $sy / 9))
-        $pxSample++
-        if ([Math]::Abs($px.R - $c0.R) + [Math]::Abs($px.G - $c0.G) + [Math]::Abs($px.B - $c0.B) -gt 12) {
-            $nonBg++
+    # Java Swing sometimes returns one solid colour: compare a grid of points with the centre.
+    $c0 = $bmp.GetPixel([int]($w / 2), [int]($h / 2))
+    $nonBg = 0
+    for ($sy = 1; $sy -le 8; $sy++) {
+        for ($sx = 1; $sx -le 8; $sx++) {
+            $px = $bmp.GetPixel([int]($w * $sx / 9), [int]($h * $sy / 9))
+            if ([Math]::Abs($px.R - $c0.R) + [Math]::Abs($px.G - $c0.G) + [Math]::Abs($px.B - $c0.B) -gt 12) { $nonBg++ }
         }
     }
+    $painted = $pwOk -and $nonBg -ge 4
 }
-if ($nonBg -lt 4) {
-    $gfx2 = [System.Drawing.Graphics]::FromImage($bmp)
-    try {
-        [void][WinCap]::SetForegroundWindow($hwnd)
-        Start-Sleep -Milliseconds 250
-        $gfx2.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bmp.Size)
-    } finally {
-        $gfx2.Dispose()
-    }
+if (-not $painted) {
+    $bmp.Dispose()
+    Write-Error "The window did not draw itself; nothing was saved"
+    exit 3
 }
 
 $dir = Split-Path -Parent $OutPath

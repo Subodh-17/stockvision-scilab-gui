@@ -2,6 +2,17 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- The two charts no longer have a title line that touched the colour key above it. The panel heading says the same.
+- Chart dates are written in full (2025-02-21, not 25-02-21).
+- The backtest summary says "buy and hold" and "Max drawdown" instead of "B&H" and "Max DD".
+
+### Fixed
+- The results and information texts wrap to the current window width. In a window made smaller, the ends of long rows were cut off.
+- `tools/capture_window.ps1` saves only the app's own window. When that came back blank, it copied that part of the screen, with whatever was open there.
+
 ## [3.2.1] - 2026-12-30
 
 ### Fixed
