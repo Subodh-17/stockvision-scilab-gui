@@ -2,7 +2,7 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
-## [Unreleased]
+## [3.2.2] - 2026-12-30
 
 ### Changed
 - The two charts no longer have a title line that touched the colour key above it. The panel heading says the same.
