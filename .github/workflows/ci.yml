@@ -119,3 +119,62 @@ jobs:
         with:
           name: stockvision-scilab-logs
           path: ci_logs/*.log
+
+  # The program is used on Windows, so its calculations are tested there too. The three suites that open its window are not:
+  # Scilab stops at the first graphics window on these machines (tried 2026-12-30). They run on Linux, in the job above.
+  scilab-windows:
+    name: Scilab 2026.1.0 on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: 01_Source_Code/scilab_gui_app
+    env:
+      STOCKVISION_NO_CACHE: "1"
+      SUCCESS_LINE: "^(ALL .*(PASSED|RELEASE READY)|REGRESSION TEST PASSED|GUI VERIFICATION: 0 failure)"
+      SCILAB_BIN: "/c/scilab/bin"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Scilab
+        working-directory: .
+        shell: pwsh
+        run: |
+          curl.exe --fail --silent --show-error --location "https://www.scilab.org/download/2026.1.0/scilab-2026.1.0.bin.x64.exe" -o "$env:RUNNER_TEMP\scilab.exe"
+          $p = Start-Process "$env:RUNNER_TEMP\scilab.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\scilab' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or -not (Test-Path C:\scilab\bin\WScilex-cli.exe)) { throw "Scilab was not installed (exit $($p.ExitCode))" }
+
+      - name: Run the five calculation suites
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          run() {
+            log="$RUNNER_TEMP/logs/$(basename "$1").log"
+            timeout 240 "$SCILAB_BIN/WScilex-cli.exe" -nb -quit -f "$1.sce" > "$log" 2>&1 || true
+            # Scilab's exit code means nothing on Windows: the suite's own last line decides.
+            if tr -d '\r' < "$log" | grep -aqE "$SUCCESS_LINE"; then echo "passed: $1 (${SECONDS} s)"; return; fi
+            tail -n 40 "$log"; echo "::error::$1 did not report success"; return 1
+          }
+          jobs=()
+          for s in test_model_engine test_market_data_adapter test_statistical_integrity_phase5 tools/test_benchmark_nocache; do
+            run "$s" & jobs+=($!)
+          done
+          failed=0
+          for j in "${jobs[@]}"; do wait "$j" || failed=1; done
+          run tools/verify_e2e_release || failed=1
+          exit $failed
+
+      - name: Published sample files match what the program writes
+        run: |
+          timeout 300 "$SCILAB_BIN/WScilex-cli.exe" -nb -quit -f generate_sample_outputs.sce > "$RUNNER_TEMP/logs/samples.log" 2>&1 || true
+          grep -a "Sample outputs written" "$RUNNER_TEMP/logs/samples.log"
+          for f in outputs/sample_*; do
+            diff --strip-trailing-cr -I '^Timestamp,' -I '^Retrieval Time:' "../../06_Sample_Outputs/$(basename "$f")" "$f"
+          done
+
+      - name: Upload Windows test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stockvision-windows-logs
+          path: ${{ runner.temp }}/logs/*.log

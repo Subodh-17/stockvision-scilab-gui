@@ -676,6 +676,13 @@ function feat = build_lr_features(data)
 endfunction
 
 
+function beta = least_squares(X, y)
+    // When one column is an exact combination of others, plain X \ y may give coefficients near 1e13 that depend on the
+    // processor's rounding. Directions below 1e-10 of the largest are dropped; other data gives the same result as X \ y.
+    beta = lsq(X, y, 1e-10);
+endfunction
+
+
 function model = fit_lr_at(feat, split_idx)
     // Least squares on standardized features; the first split_idx valid rows
     // train, the rest test. mu/sigma come from the training rows only.
@@ -700,7 +707,7 @@ function model = fit_lr_at(feat, split_idx)
     X_test  = (X_test_raw  - repmat(mu, n_test, 1))  ./ repmat(sigma, n_test, 1);
 
     X_train_aug = [ones(n_train, 1), X_train];
-    beta = X_train_aug \ y_train;   // backslash: more stable than normal equations
+    beta = least_squares(X_train_aug, y_train);
 
     model = struct();
     model.beta = beta; model.mu = mu; model.sigma = sigma;
@@ -870,7 +877,7 @@ function model = fit_ar_at(data, p, split_idx)
     y_test  = (y_test_raw  - price_min) / price_range;
 
     X_train_aug = [ones(size(X_train,1),1), X_train];
-    beta = X_train_aug \ y_train;
+    beta = least_squares(X_train_aug, y_train);
 
     model = struct();
     model.beta = beta; model.p = p; model.split_idx = split_idx;
@@ -1786,7 +1793,7 @@ function results = walk_forward_validate(data, model_type, n_folds, ar_lookback,
             I_reg = diag([0; ones(p_f, 1) * ridge_lambda]);
             beta = (Xtr_aug' * Xtr_aug + I_reg) \ (Xtr_aug' * ytr);
         else
-            beta = Xtr_aug \ ytr;
+            beta = least_squares(Xtr_aug, ytr);
         end
         Xte_aug = [ones(size(Xte_s,1),1), Xte_s];
         pred = Xte_aug * beta;

@@ -2,6 +2,14 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Same result on every computer:** when one price column was an exact combination of others, as in the bundled AAPL mock, Linear Regression and its walk-forward test depended on the processor's rounding (direction 53.8% on one computer, 46.2% on another). Results for the three sample stocks are unchanged.
+
+### Changed
+- The published sample files are regenerated, and a Windows test job checks that they stay current.
+
 ## [3.2.0] - 2026-12-29
 
 ### Changed

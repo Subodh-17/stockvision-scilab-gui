@@ -15,6 +15,7 @@ Walk-fwd MAE       1.9725*   2.0630   2.0380   2.5220   2.0712
 
 MODEL RANKING (mean rank over 6 metrics; lower = better)
 1. AR 2.00   2. Ridge 3.00   3. LR 3.50   4. ES 4.33   | Naive 1.40
+The naive baseline ranks first.
 Best StockVision model: AR -- best on Test MAE, Test MAPE
 RMSE vs naive:  LR -5.8%  AR -3.8%  ES -20.6%  Ridge -5.0%
 No StockVision model beat the naive baseline on test RMSE.
@@ -49,6 +50,7 @@ Walk-fwd MAE       1.4727*   1.7012   1.7428   2.1459   1.7549
 
 MODEL RANKING (mean rank over 6 metrics; lower = better)
 1. LR 2.17   2. AR 2.67   3. Ridge 3.67   4. ES 4.83   | Naive 1.00
+The naive baseline ranks first.
 Best StockVision model: LR -- best on Direction accuracy
 Note: top two differ by only 0.47% RMSE (near-tie).
 RMSE vs naive:  LR -5.2%  AR -5.7%  ES -64.7%  Ridge -10.3%
@@ -84,6 +86,7 @@ Walk-fwd MAE       2.9208*   3.2552   3.0515   4.1888   3.2842
 
 MODEL RANKING (mean rank over 6 metrics; lower = better)
 1. AR 1.83   2. LR 3.00   3. Ridge 3.83   4. ES 4.33   | Naive 1.00
+The naive baseline ranks first.
 Best StockVision model: AR -- best on Direction accuracy
 RMSE vs naive:  LR -21.3%  AR -17.7%  ES -48.4%  Ridge -29.8%
 No StockVision model beat the naive baseline on test RMSE.
