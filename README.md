@@ -8,7 +8,7 @@ both on the test days and in walk-forward validation.
 
 ![StockVision main window](05_GUI_Screenshots/09_Final_Dashboard.png)
 
-It is a learning project. It is **not investment advice**. The bundled price series are generated, not real.
+It is a learning project. It is **not investment advice**. The bundled price series are generated, not real; the forecast ranges were also checked on [real prices](#check-on-real-prices).
 
 ## What it does
 
@@ -67,7 +67,25 @@ Test error (RMSE, lower is better), 80/20 split, from `generate_sample_outputs.s
 The naive guess has the lowest error everywhere.
 
 **How often the 95% range held.** Over the last 150 days of each series, fitted again each day on the first 80% of the rows known by then, the
-ranges held 90.7% to 98.0% of the time. The ranges used before, sized from training errors, held 76.0% to 96.7%. It has not been measured on real prices.
+ranges held 90.7% to 98.0% of the time. The ranges used before, sized from training errors, held 76.0% to 96.7%.
+
+### Check on real prices
+
+Twelve stocks and funds from the US, India and the UK (picked before any result was seen), last 150 trading days up to 30 or 31 December 2026, each model
+fitted again every day as the app does. From `tools/measure_real_prices.sce`; every stock is in `06_Sample_Outputs/benchmarks/real_price_check.csv`.
+
+| | Naive | Linear | AR | Holt | Ridge |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| 95% range held, average | 95.5% | 95.3% | 95.1% | 94.8% | 95.0% |
+| Lowest and highest stock | 92.0% to 96.7% | 92.7% to 97.3% | 92.0% to 96.7% | 92.7% to 96.7% | 92.7% to 96.7% |
+| Average width of the range | 7.8% of the price | 8.1% | 8.0% | 10.7% | 7.9% |
+| Error compared with the naive guess | 1.00 | 1.06 | 1.03 | 1.43 | 1.04 |
+| Stocks where it beat the naive guess | | 0 of 12 | 0 of 12 | 0 of 12 | 1 of 12 |
+| Direction called right | no call | 48.6% | 48.2% | 51.1% | 48.1% |
+
+**So the range can be used and the predicted price cannot:** the range held about as often as it says, but no model forecasts the next close better
+than today's close, and calling up or down is a coin toss. The 150 days are one market period. Ranges hold less often when price moves suddenly grow.
+The prices came from Yahoo Finance, adjusted for splits and dividends, and are not kept here.
 
 **Sample backtest.** Linear Regression on Tech Growth ended at +11.51%, against +11.15% for buy and hold. It made one trade and stayed
 invested, so it only copied buy and hold.
@@ -114,6 +132,7 @@ scilab-cli -nb -quit -f test_model_engine.sce
 | Suite | Covers |
 | :--- | :--- |
 | `test_model_engine.sce` | Data checks, models, metrics, ranges, backtest, export |
+| `test_damaged_files.sce` | 400 price files damaged at random: cleaned or refused with a reason, never a crash or an empty forecast |
 | `test_market_data_adapter.sce` | Twelve Data replies, cache, keys, error messages |
 | `test_forecasting_phase2.sce` | Ridge and the five-model comparison (needs a display) |
 | `test_explanation_engine.sce` | Explanation text and the Gemini request (needs a display) |
@@ -121,7 +140,7 @@ scilab-cli -nb -quit -f test_model_engine.sce
 | `test_statistical_integrity_phase5.sce` | Formulas against hand calculations, no use of later data |
 | `tools/test_benchmark_nocache.sce`, `tools/verify_e2e_release.sce` | Benchmark and the whole flow |
 
-GitHub Actions runs all of them on Linux and the five that need no display on Windows, and checks links and secrets with `tools/verify_static_hygiene.py`. On Windows use `WScilex-cli.exe`, or `WScilex.exe` for the three
+GitHub Actions runs all of them on Linux and the ones that need no display on Windows, and checks links and secrets with `tools/verify_static_hygiene.py`. On Windows use `WScilex-cli.exe`, or `WScilex.exe` for the three
 that need a display.
 
 ## Licence

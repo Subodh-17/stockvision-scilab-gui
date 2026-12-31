@@ -59,7 +59,7 @@ On all three bundled synthetic datasets, the Naive baseline achieves the lowest 
 # 7. Known limitations
 
 - **Live provider checks:** Live authenticated calls to Twelve Data and Google Gemini (`gemini-3.5-flash-lite` on `generateContent`) are opt-in via `tools/verify_live_providers_manual.sce` and require owner-supplied disposable keys. Offline tests use mocked transports and `127.0.0.1` loopback HTTP probes.
-- **Prediction ranges:** The 95% is a target. Replayed over 150 days on each bundled synthetic series, the ranges held 90.7% to 98.0% of the time. Coverage on real prices has not been measured, and it falls when price moves grow. With fewer than 19 test days the app shows an uncalibrated rough range.
+- **Prediction ranges:** The 95% is a target. Replayed over 150 days on each bundled synthetic series, the ranges held 90.7% to 98.0% of the time. On 12 real stocks over their last 150 trading days of 2026 they held 94.8% to 95.5% on average. Coverage falls when price moves grow. With fewer than 19 test days the app shows an uncalibrated rough range.
 - **Backtesting & sample size:** Short ~60-day test windows, long/cash only, no spreads/market impact; no formal statistical significance test is run for directional accuracy.
 - **Standalone runtime:** StockVision is distributed as a reproducible source archive requiring Scilab `2026.1.0` (no bundled installer).
 
