@@ -2,6 +2,12 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Check on real prices:** on 12 real stocks the 95% ranges held 94.8% to 95.5% of the time on average. No model beat the naive guess there either (`tools/measure_real_prices.sce`).
+- `test_damaged_files.sce`: 400 randomly damaged price files. All were cleaned or refused with a reason.
+
 ## [3.2.2] - 2026-12-30
 
 ### Changed

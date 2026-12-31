@@ -77,6 +77,7 @@ jobs:
           set -o pipefail
           for suite in \
             test_shared_utils.sce \
+            test_damaged_files.sce \
             test_model_engine.sce \
             test_market_data_adapter.sce \
             test_statistical_integrity_phase5.sce \
@@ -175,7 +176,7 @@ jobs:
           $p = Start-Process "$env:RUNNER_TEMP\scilab.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\scilab' -Wait -PassThru
           if ($p.ExitCode -ne 0 -or -not (Test-Path C:\scilab\bin\WScilex-cli.exe)) { throw "Scilab was not installed (exit $($p.ExitCode))" }
 
-      - name: Run the six calculation suites
+      - name: Run the calculation suites
         run: |
           mkdir -p "$RUNNER_TEMP/logs"
           run() {
@@ -186,7 +187,7 @@ jobs:
             tail -n 40 "$log"; echo "::error::$1 did not report success"; return 1
           }
           jobs=()
-          for s in test_shared_utils test_model_engine test_market_data_adapter test_statistical_integrity_phase5 tools/test_benchmark_nocache; do
+          for s in test_shared_utils test_damaged_files test_model_engine test_market_data_adapter test_statistical_integrity_phase5 tools/test_benchmark_nocache; do
             run "$s" & jobs+=($!)
           done
           failed=0
