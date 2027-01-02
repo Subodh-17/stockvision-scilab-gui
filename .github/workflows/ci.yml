@@ -22,6 +22,9 @@ jobs:
       - name: Run static security and structure checks
         run: python 01_Source_Code/scilab_gui_app/tools/verify_static_hygiene.py
 
+      - name: Check the Scilab code for unused names, long lines, large files and ignored errors
+        run: python 01_Source_Code/scilab_gui_app/tools/lint.py
+
       - name: Check git diff formatting
         env:
           GITHUB_BASE_REF: ${{ github.base_ref }}

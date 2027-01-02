@@ -113,10 +113,10 @@ invested, so it only copied buy and hold.
 
 | Path | What is in it |
 | :--- | :--- |
-| `01_Source_Code/scilab_gui_app/model_engine.sce` | Data checks, models, evaluation, backtest, export. No window code |
-| `.../market_data_adapter.sce` | Twelve Data, cache and generated sample feeds |
-| `.../explanation_engine.sce` | The explanation text and the optional Gemini call |
-| `.../gui_app.sce` | The window |
+| `01_Source_Code/scilab_gui_app/model_engine.sce` | Loads the calculations: `engine_data`, `engine_models`, `engine_comparison`, `engine_backtest`, `engine_text` and `engine_export`. No window code |
+| `.../market_data_adapter.sce` | Twelve Data; `market_data_settings` (settings, key, cache) and `market_data_parser` (checks an answer) |
+| `.../explanation_engine.sce` | The optional Gemini call; `explanation_snapshot` (the figures it may use) and `explanation_offline` (the text without AI) |
+| `.../gui_app.sce` | The window; `gui_display` (charts and panels) and `gui_actions` (buttons, lists and sliders) |
 | `.../sample_data/`, `06_Sample_Outputs/` | Bundled data and example results |
 | `02_Documentation/`, `03_Demo_Video/`, `04_Problem_Statement/`, `05_GUI_Screenshots/` | Report, video, problem statement and screenshots |
 | `reports/` | [Old project reports](reports/history/README.md), kept as a record |
