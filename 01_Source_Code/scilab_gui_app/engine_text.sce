@@ -104,7 +104,7 @@ function lines = format_model_results(r, naive_r, sig, validated)
         lines = [lines; "Rough range:      " + rng + "  (NOT calibrated: " + string(r.n_test) + " test days, needs 19)"];
     end
     theil_str = "n/a";
-    if isfield(m, "theil_u2") then theil_str = fmt_num(m.theil_u2, 4) + "  (vs naive; 1 = same, lower is better)"; end
+    if isfield(m, "theil_u2") then theil_str = fmt_num(m.theil_u2, 4) + "  (vs naive; <1 is better)"; end
     sig_note = "  (BUY >= " + fmt_num(sig.buy_thr, 2) + "%, SELL <= " + fmt_num(sig.sell_thr, 2) + "%)";
     if sig.action == "NO SIGNAL" then sig_note = "  (not shown to beat the naive guess in both the test and walk-forward)"; end
     lines = [lines; ..
