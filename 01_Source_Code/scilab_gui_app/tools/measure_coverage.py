@@ -21,8 +21,11 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent
 REPO = APP.parent.parent
-FILES = ["shared_utils.sce", "model_engine.sce", "market_data_adapter.sce", "explanation_engine.sce", "gui_app.sce"]
-SUCCESS = re.compile(r"^(ALL .*(PASSED|RELEASE READY)|REGRESSION TEST PASSED|GUI VERIFICATION: 0 failure)", re.M)
+FILES = sorted(
+    p.name for p in APP.glob("*.sce")
+    if not p.name.startswith(("test_", "run_", "generate_")) and re.search(r"^function\b", p.read_text(encoding="utf-8"), re.MULTILINE)
+)
+SUCCESS = re.compile(r"^(ALL .*(PASSED|RELEASE READY)|REGRESSION TEST PASSED|GUI VERIFICATION: 0 failure)", re.MULTILINE)
 ON = """
 svcov_w = who_user(%f);
 for svcov_i = 1:size(svcov_w, "*")
@@ -55,8 +58,8 @@ def run_suite(suite: str, scilab: list[str], out: Path) -> bool:
             (Path(tmp) / name).write_text(code, encoding="utf-8")
         on, save = (f'exec("{(Path(tmp) / n).as_posix()}", -1);' for n in ("on.sce", "save.sce"))
         text = (app / suite).read_text(encoding="utf-8")
-        text = re.sub(r"^(\s*)(exec\(.*?-1\);)", rf"\1{save} \2 {on}", text, flags=re.M)
-        text = re.sub(r"^(\s*)(exit\()", rf"\1{save} \2", text, flags=re.M)
+        text = re.sub(r"^(\s*)(exec\(.*?-1\);)", rf"\1{save} \2 {on}", text, flags=re.MULTILINE)
+        text = re.sub(r"^(\s*)(exit\()", rf"\1{save} \2", text, flags=re.MULTILINE)
         (app / suite).write_text(text, encoding="utf-8")
         env = {**os.environ, "SV_COV_OUT": str(counts.resolve()), "STOCKVISION_NO_CACHE": "1"}
         done = subprocess.run([*scilab, "-nb", "-quit", "-f", suite], cwd=app, env=env, capture_output=True, timeout=600)
