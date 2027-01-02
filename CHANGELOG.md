@@ -2,11 +2,18 @@
 
 All notable changes to StockVision (`Subodh-17/stockvision-scilab-gui`) are documented in this file.
 
-## [Unreleased]
+## [3.2.3] - 2027-01-02
 
 ### Added
 - **Check on real prices:** on 12 real stocks the 95% ranges held 94.8% to 95.5% of the time on average. No model beat the naive guess there either (`tools/measure_real_prices.sce`).
 - `test_damaged_files.sce`: 400 randomly damaged price files. All were cleaned or refused with a reason.
+
+### Changed
+- The four largest program files are split into 12 smaller ones that they load themselves. Keep all files of `scilab_gui_app` in one folder, as they are in the download.
+- Four rare problems that were passed over in silence now print a message in the Scilab console, such as a helper file that could not be loaded.
+- The PDF copies of the README and the project report are up to date. They dated from 25 December, and two of their links pointed to folders that only existed on the author's computer.
+
+Forecasts, signals, backtest results and the CSV format are the same as in 3.2.2.
 
 ## [3.2.2] - 2026-12-30
 
